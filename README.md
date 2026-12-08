@@ -88,13 +88,21 @@ python3 -m http.server 8000
 - **車種規定需自行確認**：南迴草埔隧道、蘇花改對普通重型（白牌）與大型重型（黃/紅牌）機車規定不同，出發前請查公路局最新公告與即時路況。
 - 地圖上的線是節點間的示意直線，不是實際道路。
 
+### 白牌（50–250cc）專用
+
+本路線依普通重型機車（白牌）規劃：
+
+- **南迴**：白牌不能走草埔隧道，改走台9戊線經壽卡。
+- **蘇花**：蘇花改只有仁水隧道、中仁隧道（試辦中）開放白牌，其他路段走舊蘇花公路（台9丁）。出發前請查公路局最新公告與即時路況。
+- **台鐵機車託運已於 2020/4/1 停辦**，不能把車託運到半途再騎。
+
 ## 預置景點
 
 `data/places.json`：目前只放 5 個台灣知名景點（台北 101、中正紀念堂、國立故宮博物院、野柳地質公園、赤崁樓）。格式：`{ "schemaVersion": 1, "places": [{ "id", "category", "name", "lat", "lng", "description" }] }`。
 
 ## 更新網站
 
-改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v3'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
+改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v4'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
 
 ## 導航
 
@@ -122,7 +130,7 @@ python3 -m http.server 8000
 - 「我的位置」按鈕：按下才定位，藍點＋精度圈，錯誤以中文提示。
 - 行程路線圖層：讀取 `routes/index.json` 清單、載入多日路線、依天數著色、可切換單日／全部、節點可導航、可匯入本機路線 JSON；附 `routes/demo.json` 範例與格式說明。
 - 路線檔支援頂層／每天／每個節點的 `note`，`index.json` 的 `default` 路線首次開啟自動載入；住宿與終點同座標時標記錯開。
-- Service Worker 離線外殼快取（`travel-map-v3`，帶版本），不快取外部請求，不影響 localStorage。
+- Service Worker 離線外殼快取（`travel-map-v4`，帶版本），不快取外部請求，不影響 localStorage。
 - 防 XSS：所有使用者輸入與外部資料以 `textContent` 渲染，照片連結只允許 http/https，另加 Content-Security-Policy。
 - PWA manifest 與 SVG 圖示。
 
