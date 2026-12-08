@@ -30,6 +30,10 @@
   var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var ROUTE_FILE_RE = /^[A-Za-z0-9_-]+\.json$/;
+  var ROUTE_CLEARED_KEY = 'travelmap.routeCleared'; // sessionStorage：本次瀏覽使用者已清除路線
+  var MAX_POINT_NOTE = 1000;
+  var MAX_DAY_NOTE = 2000;
+  var MAX_ROUTE_NOTE = 4000;
 
   // ===== 小工具 =====
   function $(id) { return document.getElementById(id); }
@@ -729,7 +733,10 @@
     if (typeof p !== 'object') throw new Error(where + '格式錯誤');
     var name = typeof p.name === 'string' ? p.name.trim().slice(0, 100) : '';
     if (!validLat(p.lat) || !validLng(p.lng)) throw new Error(where + '座標不正確');
-    return { name: name, lat: p.lat, lng: p.lng };
+    var note = p.note === undefined || p.note === null ? '' : p.note;
+    if (typeof note !== 'string') throw new Error(where + '的備註 note 必須是文字');
+    if (note.length > MAX_POINT_NOTE) throw new Error(where + '的備註 note 超過 ' + MAX_POINT_NOTE + ' 字（目前 ' + note.length + ' 字）');
+    return { name: name, lat: p.lat, lng: p.lng, note: note };
   }
 
   function validateRoute(d) {
@@ -737,6 +744,9 @@
     if (d.schemaVersion !== undefined && d.schemaVersion !== 1) throw new Error('不支援的路線版本');
     var name = typeof d.name === 'string' ? d.name.trim().slice(0, 100) : '';
     if (!name) throw new Error('缺少路線名稱 name');
+    var routeNote = d.note === undefined || d.note === null ? '' : d.note;
+    if (typeof routeNote !== 'string') throw new Error('路線備註 note 必須是文字');
+    if (routeNote.length > MAX_ROUTE_NOTE) throw new Error('路線備註 note 超過 ' + MAX_ROUTE_NOTE + ' 字（目前 ' + routeNote.length + ' 字）');
     var range = d.dateRange || {};
     if ((range.start && !validDate(range.start)) || (range.end && !validDate(range.end))) throw new Error('dateRange 日期格式需為 YYYY-MM-DD');
     if (!Array.isArray(d.days) || !d.days.length || d.days.length > 60) throw new Error('days 需為 1–60 天的陣列');
@@ -746,8 +756,9 @@
       if (day.date !== undefined && day.date !== '' && !validDate(day.date)) throw new Error(w + '日期格式錯誤');
       var wps = day.waypoints === undefined ? [] : day.waypoints;
       if (!Array.isArray(wps) || wps.length > 100) throw new Error(w + 'waypoints 需為陣列（最多 100 個）');
-      var note = day.note === undefined ? '' : day.note;
-      if (typeof note !== 'string' || note.length > 2000) throw new Error(w + '備註格式錯誤');
+      var note = day.note === undefined || day.note === null ? '' : day.note;
+      if (typeof note !== 'string') throw new Error(w + '備註 note 必須是文字');
+      if (note.length > MAX_DAY_NOTE) throw new Error(w + '備註 note 超過 ' + MAX_DAY_NOTE + ' 字（目前 ' + note.length + ' 字）');
       return {
         date: day.date || '',
         start: normPoint(day.start, w + '起點'),
@@ -757,11 +768,20 @@
         note: note
       };
     });
-    return { name: name, demo: d.demo === true, dateRange: { start: range.start || '', end: range.end || '' }, days: days };
+    // 頂層 default 只在 routes/index.json 有作用，路線檔內的值忽略
+    return { name: name, demo: d.demo === true, note: routeNote, dateRange: { start: range.start || '', end: range.end || '' }, days: days };
   }
 
-  function nodeIcon(label, color) {
+  function nodeIcon(label, color, shifted) {
     // label 為固定字或數字、color 取自 DAY_COLORS，皆非使用者輸入
+    // shifted：與終點同座標的住宿標記，縮小並往右上偏移，避免完全遮住
+    if (shifted) {
+      return L.divIcon({
+        className: 'rnode rnode-shift',
+        html: '<span style="background:' + color + '">' + label + '</span>',
+        iconSize: [28, 28], iconAnchor: [-6, 34], popupAnchor: [20, -32]
+      });
+    }
     return L.divIcon({
       className: 'rnode',
       html: '<span style="background:' + color + '">' + label + '</span>',
@@ -769,16 +789,21 @@
     });
   }
 
+  function samePlace(a, b) {
+    return Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lng - b.lng) < 1e-5;
+  }
+
   function routePopup(dayIdx, day, kind, p) {
     var box = el('div', { className: 'popup' });
     box.appendChild(el('p', { className: 'tag', text: '第 ' + (dayIdx + 1) + ' 天' + (day.date ? '・' + day.date : '') + '・' + kind }));
     box.appendChild(el('h3', { text: p.name || kind }));
+    if (p.note) box.appendChild(el('p', { className: 'note', text: p.note }));
     box.appendChild(navBlock(p.lat, p.lng));
     return box;
   }
 
-  function addNode(dayIdx, day, kind, label, p, color) {
-    var m = L.marker([p.lat, p.lng], { icon: nodeIcon(label, color), title: (p.name || kind), alt: kind + '：' + (p.name || ''), keyboard: true, zIndexOffset: 500 });
+  function addNode(dayIdx, day, kind, label, p, color, shifted) {
+    var m = L.marker([p.lat, p.lng], { icon: nodeIcon(label, color, shifted), title: (p.name || kind), alt: kind + '：' + (p.name || ''), keyboard: true, zIndexOffset: shifted ? 600 : 500 });
     m.bindPopup(function () { return routePopup(dayIdx, day, kind, p); }, { maxWidth: 300, minWidth: 220 });
     routeLayer.addLayer(m);
   }
@@ -797,7 +822,10 @@
       addNode(i, day, '起點', '起', day.start, color);
       day.waypoints.forEach(function (p, j) { addNode(i, day, '途經點 ' + (j + 1), String(j + 1), p, color); });
       addNode(i, day, '終點', '終', day.end, color);
-      if (day.lodging) { addNode(i, day, '住宿', '宿', day.lodging, color); bounds.push([day.lodging.lat, day.lodging.lng]); }
+      if (day.lodging) {
+        addNode(i, day, '住宿', '宿', day.lodging, color, samePlace(day.lodging, day.end));
+        bounds.push([day.lodging.lat, day.lodging.lng]);
+      }
     });
     if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
     renderRouteInfo();
@@ -809,6 +837,8 @@
     if (!r) return;
     $('r-name').textContent = (r.demo ? '【範例】' : '') + r.name;
     $('r-range').textContent = r.dateRange.start || r.dateRange.end ? '日期：' + (r.dateRange.start || '?') + ' ～ ' + (r.dateRange.end || '?') : '';
+    $('r-note-box').hidden = !r.note;
+    $('r-note').textContent = r.note || '';
     var box = $('r-days');
     box.textContent = '';
     function dayBtn(label, val, color) {
@@ -842,11 +872,39 @@
   function showRoute(route) {
     currentRoute = route;
     currentDay = 'all';
+    $('r-note-box').open = true; // 新載入的路線預設展開說明，可自行收合
     renderRoute();
     toast('已載入路線：' + (route.demo ? '【範例】' : '') + route.name);
   }
 
   var routeIndex = [];
+  var routeTouched = false; // 使用者已手動載入／匯入／清除，就不再自動載入
+
+  function routeClearedThisSession() {
+    try { return sessionStorage.getItem(ROUTE_CLEARED_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function fetchRoute(entry) {
+    return fetch('routes/' + encodeURIComponent(entry.file), { cache: 'no-cache' })
+      .then(function (res) { if (!res.ok) throw new Error('讀取失敗（HTTP ' + res.status + '）'); return res.json(); })
+      .then(function (d) {
+        var route = validateRoute(d);
+        if (entry.demo) route.demo = true;
+        return route;
+      });
+  }
+
+  // 首次開啟時自動載入 default 路線；失敗只記錄到主控台
+  function autoLoadDefault(entry) {
+    if (!entry || routeTouched || routeClearedThisSession()) return;
+    fetchRoute(entry)
+      .then(function (route) {
+        if (routeTouched || routeClearedThisSession() || currentRoute) return;
+        showRoute(route);
+      })
+      .catch(function (e) { console.warn('預設路線自動載入失敗：', e && e.message); });
+  }
+
   function loadRouteIndex() {
     var sel = $('r-select');
     fetch('routes/index.json', { cache: 'no-cache' })
@@ -856,10 +914,16 @@
         routeIndex = list.filter(function (r) { return r && typeof r.file === 'string' && ROUTE_FILE_RE.test(r.file) && r.file !== 'index.json'; });
         sel.textContent = '';
         if (!routeIndex.length) { sel.appendChild(el('option', { value: '', text: '（沒有可載入的路線）' })); return; }
+        var defIdx = -1;
         routeIndex.forEach(function (r, i) {
           var label = (r.demo ? '【範例】' : '') + (typeof r.name === 'string' && r.name ? r.name.slice(0, 100) : r.file);
           sel.appendChild(el('option', { value: String(i), text: label }));
+          if (defIdx < 0 && r.default === true && r.demo !== true) defIdx = i;
         });
+        if (defIdx >= 0) {
+          sel.value = String(defIdx);
+          autoLoadDefault(routeIndex[defIdx]);
+        }
       })
       .catch(function () {
         sel.textContent = '';
@@ -870,13 +934,9 @@
   $('r-load').addEventListener('click', function () {
     var entry = routeIndex[parseInt($('r-select').value, 10)];
     if (!entry) { toast('請先選擇路線'); return; }
-    fetch('routes/' + encodeURIComponent(entry.file), { cache: 'no-cache' })
-      .then(function (res) { if (!res.ok) throw new Error('讀取失敗（HTTP ' + res.status + '）'); return res.json(); })
-      .then(function (d) {
-        var route = validateRoute(d);
-        if (entry.demo) route.demo = true;
-        showRoute(route);
-      })
+    routeTouched = true;
+    fetchRoute(entry)
+      .then(showRoute)
       .catch(function (e) { toast('路線載入失敗：' + e.message, 6000); });
   });
 
@@ -884,6 +944,7 @@
     var file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
+    routeTouched = true;
     readFileJSON(file).then(function (d) {
       var route = validateRoute(d);
       route.name += '（本機匯入）';
@@ -892,6 +953,8 @@
   });
 
   $('r-clear').addEventListener('click', function () {
+    routeTouched = true;
+    try { sessionStorage.setItem(ROUTE_CLEARED_KEY, '1'); } catch (e) { /* 無法使用 sessionStorage 時只影響本頁 */ }
     currentRoute = null;
     routeLayer.clearLayers();
     renderRouteInfo();

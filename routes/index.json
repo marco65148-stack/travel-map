@@ -1,5 +1,14 @@
 {
   "routes": [
-    { "file": "demo.json", "name": "範例路線（測試用，非真實行程）", "demo": true }
+    {
+      "file": "taiwan-ring-2026-12.json",
+      "name": "機車環島 2026/12/14–20（土城出發）",
+      "default": true
+    },
+    {
+      "file": "demo.json",
+      "name": "範例路線（測試用，非真實行程）",
+      "demo": true
+    }
   ]
 }
