@@ -1,0 +1,5 @@
+{
+  "routes": [
+    { "file": "demo.json", "name": "範例路線（測試用，非真實行程）", "demo": true }
+  ]
+}

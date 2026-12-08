@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "places": [
+    { "id": "p-taipei101", "category": "sight", "name": "台北 101", "lat": 25.033600, "lng": 121.565000, "description": "台北信義區地標摩天大樓，設有觀景台。" },
+    { "id": "p-cks", "category": "sight", "name": "中正紀念堂", "lat": 25.034700, "lng": 121.521700, "description": "台北市中正區，含自由廣場、國家戲劇院與音樂廳。" },
+    { "id": "p-npm", "category": "sight", "name": "國立故宮博物院", "lat": 25.102000, "lng": 121.548500, "description": "台北士林區，收藏大量中華文物。" },
+    { "id": "p-yehliu", "category": "sight", "name": "野柳地質公園", "lat": 25.206100, "lng": 121.690300, "description": "新北市萬里區海岸，以女王頭等奇岩聞名。" },
+    { "id": "p-chihkan", "category": "sight", "name": "赤崁樓", "lat": 22.997500, "lng": 120.202500, "description": "台南市中西區古蹟。" }
+  ]
+}

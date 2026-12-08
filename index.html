@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#0b5394">
+  <title>明洲的旅遊地圖</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="MarkerCluster.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map" aria-label="旅遊地圖"></div>
+
+  <div id="banner" class="banner" role="status" hidden>
+    <span id="banner-text"></span>
+    <button type="button" id="banner-export" class="btn btn-small" aria-label="立即匯出備份">立即匯出</button>
+    <button type="button" id="banner-close" class="btn btn-icon" aria-label="關閉備份提醒">✕</button>
+  </div>
+
+  <div id="pick-hint" class="pick-hint" role="status" hidden>
+    <span>請在地圖上點選位置</span>
+    <button type="button" id="pick-cancel" class="btn btn-small" aria-label="取消選點">取消</button>
+  </div>
+
+  <button type="button" id="btn-locate" class="fab" aria-label="顯示我的位置" title="我的位置">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
+  </button>
+
+  <section id="sheet" class="sheet" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-head">
+      <h2 id="sheet-title" tabindex="-1"></h2>
+      <button type="button" id="sheet-close" class="btn btn-icon" aria-label="關閉面板">✕</button>
+    </div>
+    <div class="sheet-body">
+
+      <!-- 分類篩選 -->
+      <div class="panel" data-panel="filter" hidden>
+        <fieldset>
+          <legend>顯示分類</legend>
+          <div class="chips" id="filter-cats"></div>
+        </fieldset>
+        <fieldset>
+          <legend>資料來源</legend>
+          <div class="chips">
+            <label class="chip"><input type="checkbox" id="filter-preset" checked><span>預置景點</span></label>
+            <label class="chip"><input type="checkbox" id="filter-mine" checked><span>我的紀錄</span></label>
+          </div>
+        </fieldset>
+        <p class="muted" id="filter-count"></p>
+      </div>
+
+      <!-- 新增／編輯紀錄 -->
+      <form class="panel" data-panel="form" id="record-form" novalidate hidden>
+        <label class="field">類別
+          <select id="f-category" required></select>
+        </label>
+        <label class="field">名稱（店名／地點）
+          <input type="text" id="f-name" maxlength="100" required autocomplete="off">
+        </label>
+
+        <div class="field">
+          <span>位置</span>
+          <p id="f-loc-text" class="loc-text">尚未選擇</p>
+          <button type="button" id="f-pick" class="btn" aria-label="在地圖上點選位置">在地圖上點選</button>
+          <div class="search-row">
+            <input type="search" id="f-search" placeholder="搜尋地名" aria-label="搜尋地名" maxlength="120" autocomplete="off">
+            <button type="button" id="f-search-btn" class="btn" aria-label="搜尋地名">搜尋</button>
+          </div>
+          <ul id="f-search-results" class="results" aria-live="polite"></ul>
+          <p class="muted small">地名搜尋：© OpenStreetMap 貢獻者，經由 Nominatim 提供。</p>
+        </div>
+
+        <fieldset>
+          <legend>評分</legend>
+          <div class="chips" id="f-rating">
+            <label class="chip"><input type="radio" name="rating" value=""><span>未評分</span></label>
+            <label class="chip"><input type="radio" name="rating" value="1"><span>1★</span></label>
+            <label class="chip"><input type="radio" name="rating" value="2"><span>2★</span></label>
+            <label class="chip"><input type="radio" name="rating" value="3"><span>3★</span></label>
+            <label class="chip"><input type="radio" name="rating" value="4"><span>4★</span></label>
+            <label class="chip"><input type="radio" name="rating" value="5"><span>5★</span></label>
+          </div>
+        </fieldset>
+        <label class="field">日期
+          <input type="date" id="f-date">
+        </label>
+        <label class="field">心得
+          <textarea id="f-note" rows="4" maxlength="2000"></textarea>
+        </label>
+        <label class="field">照片連結（每行一個網址，僅限 http／https，最多 10 個）
+          <textarea id="f-photos" rows="2" maxlength="5000" inputmode="url" spellcheck="false"></textarea>
+        </label>
+        <p id="f-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" aria-label="儲存紀錄">儲存</button>
+          <button type="button" id="f-cancel" class="btn" aria-label="取消編輯">取消</button>
+          <button type="button" id="f-delete" class="btn btn-danger" aria-label="刪除這筆紀錄" hidden>刪除</button>
+        </div>
+      </form>
+
+      <!-- 行程路線 -->
+      <div class="panel" data-panel="routes" hidden>
+        <label class="field">選擇路線
+          <select id="r-select"><option value="">（載入中…）</option></select>
+        </label>
+        <div class="actions">
+          <button type="button" id="r-load" class="btn btn-primary" aria-label="載入選擇的路線">載入路線</button>
+          <label class="btn file-btn" aria-label="匯入本機路線 JSON 檔">匯入本機路線
+            <input type="file" id="r-file" accept="application/json,.json">
+          </label>
+          <button type="button" id="r-clear" class="btn" aria-label="清除地圖上的路線">清除路線</button>
+        </div>
+        <div id="r-info" hidden>
+          <h3 id="r-name"></h3>
+          <p id="r-range" class="muted"></p>
+          <div class="chips" id="r-days" role="group" aria-label="選擇顯示的天數"></div>
+          <div id="r-notes"></div>
+          <p class="muted small">路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。</p>
+        </div>
+      </div>
+
+      <!-- 資料與設定 -->
+      <div class="panel" data-panel="data" hidden>
+        <h3>備份狀態</h3>
+        <ul class="status-list">
+          <li id="d-count"></li>
+          <li id="d-last-export"></li>
+          <li id="d-changes"></li>
+          <li id="d-persist"></li>
+        </ul>
+        <p class="muted small">所有紀錄只存在這個瀏覽器裡。清除瀏覽器資料或換手機就會遺失，請定期匯出。</p>
+        <div class="actions">
+          <button type="button" id="d-export" class="btn btn-primary" aria-label="匯出 JSON 備份檔">匯出 JSON</button>
+          <label class="btn file-btn" aria-label="選擇要匯入的 JSON 檔">匯入 JSON
+            <input type="file" id="d-file" accept="application/json,.json">
+          </label>
+        </div>
+        <div id="d-import" class="import-box" hidden>
+          <p id="d-import-text"></p>
+          <div class="actions">
+            <button type="button" id="d-merge" class="btn btn-primary" aria-label="合併匯入的資料">合併</button>
+            <button type="button" id="d-replace" class="btn btn-danger" aria-label="以匯入的資料取代目前資料">取代</button>
+            <button type="button" id="d-import-cancel" class="btn" aria-label="取消匯入">取消</button>
+          </div>
+        </div>
+        <p id="d-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="d-restore" class="btn" aria-label="還原到上一次寫入前的資料">還原上一版</button>
+        </div>
+
+        <h3>導航設定</h3>
+        <fieldset>
+          <legend>預設交通方式</legend>
+          <div class="chips" id="d-modes"></div>
+        </fieldset>
+        <label class="chip chip-wide"><input type="checkbox" id="d-navigate"><span>開始逐步導航（開啟後直接進入導航畫面）</span></label>
+        <p id="d-mode-hint" class="muted small"></p>
+      </div>
+    </div>
+  </section>
+
+  <nav class="bottombar" aria-label="主要功能">
+    <button type="button" class="bb-btn" data-open="filter" aria-label="分類篩選"><span aria-hidden="true">☰</span>篩選</button>
+    <button type="button" class="bb-btn" id="btn-add" aria-label="新增紀錄"><span aria-hidden="true">＋</span>新增</button>
+    <button type="button" class="bb-btn" data-open="routes" aria-label="行程路線"><span aria-hidden="true">⇢</span>路線</button>
+    <button type="button" class="bb-btn" data-open="data" aria-label="資料備份與設定"><span aria-hidden="true">⚙</span>資料</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="leaflet.js"></script>
+  <script src="leaflet.markercluster.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

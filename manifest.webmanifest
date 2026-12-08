@@ -1,0 +1,15 @@
+{
+  "name": "明洲的旅遊地圖",
+  "short_name": "旅遊地圖",
+  "description": "個人旅遊地圖：景點、美食紀錄與行程路線",
+  "lang": "zh-Hant-TW",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#0b5394",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
