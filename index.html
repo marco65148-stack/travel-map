@@ -27,9 +27,14 @@
     <button type="button" id="pick-cancel" class="btn btn-small" aria-label="取消選點">取消</button>
   </div>
 
-  <button type="button" id="btn-locate" class="fab" aria-label="顯示我的位置" title="我的位置">
-    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
-  </button>
+  <!-- 導航模式按鈕（由下往上：定位、朝前／北、重新置中） -->
+  <div id="nav-tools" class="nav-tools">
+    <button type="button" id="brecenter" class="nav-recenter" aria-label="重新置中" title="回到我的位置並恢復跟隨">重新置中</button>
+    <button type="button" id="bnorth" class="fab" aria-label="切換行進方向朝上／北朝上"><span class="ndl" aria-hidden="true"><b></b><i></i></span><small aria-hidden="true">朝前</small></button>
+    <button type="button" id="btn-locate" class="fab" aria-label="導航模式（持續定位並跟隨）" title="導航模式（持續定位並跟隨）">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+  </div>
 
   <section id="sheet" class="sheet" aria-labelledby="sheet-title" hidden>
     <div class="sheet-head">
@@ -108,6 +113,7 @@
         <label class="field">選擇路線
           <select id="r-select"><option value="">（載入中…）</option></select>
         </label>
+        <p id="r-select-full" class="muted small sel-full" aria-hidden="true"></p>
         <div class="actions">
           <button type="button" id="r-load" class="btn btn-primary" aria-label="載入選擇的路線">載入路線</button>
           <label class="btn file-btn" aria-label="匯入本機路線 JSON 檔">匯入本機路線
@@ -124,7 +130,7 @@
           </details>
           <div class="chips" id="r-days" role="group" aria-label="選擇顯示的天數"></div>
           <div id="r-notes"></div>
-          <p class="muted small">路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。</p>
+          <p id="r-line-hint" class="muted small">路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。</p>
         </div>
       </div>
 

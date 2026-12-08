@@ -34,6 +34,8 @@
   var MAX_POINT_NOTE = 1000;
   var MAX_DAY_NOTE = 2000;
   var MAX_ROUTE_NOTE = 4000;
+  var MAX_PATH_POINTS = 5000;
+  var NAV_ORIENT_KEY = 'travelmap.navOrient'; // 導航模式：'head'（朝前）或 'north'（北朝上）
 
   // ===== 小工具 =====
   function $(id) { return document.getElementById(id); }
@@ -441,6 +443,7 @@
 
   // 地圖選點
   function startPick() {
+    navNorthUp();
     picking = true;
     $('sheet').hidden = true;
     $('pick-hint').hidden = false;
@@ -684,41 +687,296 @@
     writeJSON(KEYS.nav, nav);
   });
 
-  // ===== 我的位置 =====
-  var locDot = null, locCircle = null;
+  // ===== 導航模式（移植自 sw-map v41–v58）=====
+  // 定位按鈕：持續定位＋跟隨；GPS 藍點＋精度圈＋方向扇形；朝前／北朝上；
+  // 使用者拖曳／縮放／雙指觸控即暫停跟隨，按「重新置中」才恢復（不自動回正）。
   var GEO_ERRORS = {
     1: '已拒絕定位權限。請到瀏覽器或系統設定允許此網站使用位置。',
     2: '目前無法取得位置，請確認定位服務已開啟、訊號良好。',
     3: '定位逾時，請移到空曠處後再試一次。'
   };
+  var meP = map.createPane('meP'); meP.style.zIndex = 690; meP.style.pointerEvents = 'none';
+  var meAccP = map.createPane('meAccP'); meAccP.style.zIndex = 640; meAccP.style.pointerEvents = 'none';
+  var R2D = 180 / Math.PI, D2R = Math.PI / 180;
+  function wrapDeg(a) { return ((a % 360) + 360) % 360; }
+  function difDeg(a, b) { return ((b - a) % 360 + 540) % 360 - 180; }
+  function isTurned(deg) { var r = wrapDeg(deg); return r > 0.5 && r < 359.5; }
+  function distM(a, b) {
+    var k = 111320, x = (b[1] - a[1]) * k * Math.cos(a[0] * D2R), y = (b[0] - a[0]) * k;
+    return Math.hypot(x, y);
+  }
+  function bearingDeg(a, b) {
+    var p1 = a[0] * D2R, p2 = b[0] * D2R, dl = (b[1] - a[1]) * D2R;
+    return wrapDeg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) * R2D);
+  }
+
+  // heading-up 狀態
+  var HU = { mode: 'head', rot: 0, bearing: null, anchor: null, follow: false, tracking: false, src: '',
+    lastMoveT: 0, cmp: null, cmpT: 0, cmpOn: false, last: null, wide: false, auto: false };
+  var TRK = { on: false, id: null };
+  try { if (localStorage.getItem(NAV_ORIENT_KEY) === 'north') HU.mode = 'north'; } catch (e) { /* 忽略 */ }
+  function rotOn() { return HU.tracking && HU.follow && HU.mode === 'head' && HU.bearing !== null; }
+
+  // 旋轉時多載入四角的圖磚與向量範圍，避免轉角露白
+  var GP = L.GridLayer.prototype, origTiledBounds = GP._getTiledPixelBounds;
+  GP._getTiledPixelBounds = function (c) {
+    var b = origTiledBounds.call(this, c);
+    if (!HU.wide) return b;
+    var m = b.getCenter(), h = b.getSize().divideBy(2), r = Math.hypot(h.x, h.y);
+    return L.bounds([m.x - r, m.y - r], [m.x + r, m.y + r]);
+  };
+  function setWide(on) {
+    if (HU.wide === on) return;
+    HU.wide = on;
+    var pad = on ? 0.8 : 0.1;
+    if (map._renderer) map._renderer.options.padding = pad;
+    Object.keys(map._paneRenderers || {}).forEach(function (k) { map._paneRenderers[k].options.padding = pad; });
+    if (cluster.options && 'removeOutsideVisibleBounds' in cluster.options) {
+      if (on) { cluster._rovb = cluster.options.removeOutsideVisibleBounds; cluster.options.removeOutsideVisibleBounds = false; }
+      else if (cluster._rovb !== undefined) cluster.options.removeOutsideVisibleBounds = cluster._rovb;
+    }
+    map.fire('moveend');
+  }
+  function applyRot(deg, instant) {
+    var pane = map.getPanes().mapPane, c = map.getContainer(), s = map.getSize();
+    HU.rot = HU.rot + difDeg(HU.rot, deg);
+    pane.style.transformOrigin = (s.x / 2) + 'px ' + (s.y / 2) + 'px';
+    pane.style.transition = instant ? 'none' : 'rotate .6s ease-out';
+    pane.style.rotate = (-HU.rot) + 'deg';
+    c.style.setProperty('--hu', HU.rot + 'deg');
+    c.classList.toggle('hu-rot', isTurned(HU.rot));
+    setWide(isTurned(HU.rot) || rotOn());
+    navUI();
+  }
+  map.on('resize', function () {
+    var s = map.getSize();
+    map.getPanes().mapPane.style.transformOrigin = (s.x / 2) + 'px ' + (s.y / 2) + 'px';
+  });
+  function syncRot(instant) { applyRot(rotOn() ? HU.bearing : 0, instant); }
+  function setBearing(b, src) {
+    b = wrapDeg(b);
+    if (HU.bearing !== null && Math.abs(difDeg(HU.bearing, b)) < 6) return;
+    HU.bearing = b; HU.src = src;
+    cone();
+    if (rotOn()) applyRot(b);
+  }
+
+  // GPS 位置點（藍點＋脈衝＋方向扇形）與精度圈
+  var ME = { mk: null, acc: null };
+  function cone() {
+    if (!ME.mk) return;
+    var e = ME.mk.getElement();
+    if (!e) return;
+    var c = e.querySelector('.cone');
+    var show = HU.bearing !== null && (Date.now() - HU.lastMoveT < 60000 || HU.cmpOn);
+    c.style.display = show ? '' : 'none';
+    if (show) c.style.transform = 'rotate(' + HU.bearing + 'deg)';
+  }
+  function meDotSet(ll, acc) {
+    if (!ME.mk) {
+      ME.mk = L.marker(ll, { pane: 'meP', interactive: false, keyboard: false, icon: L.divIcon({
+        className: 'me41-wrap', iconSize: [56, 56], iconAnchor: [28, 28],
+        html: '<div class="me41"><i class="pl"></i><b class="cone" style="display:none"></b><i class="dt"></i></div>'
+      }) }).addTo(map);
+      ME.acc = L.circle(ll, { pane: 'meAccP', radius: acc || 0, color: '#1a73e8', weight: 1.5, opacity: 0.7,
+        fillColor: '#1a73e8', fillOpacity: 0.12, interactive: false }).addTo(map);
+    } else {
+      ME.mk.setLatLng(ll);
+      ME.acc.setLatLng(ll).setRadius(acc || 0);
+    }
+    cone();
+  }
+  function meDotClear() {
+    if (ME.mk) { map.removeLayer(ME.mk); map.removeLayer(ME.acc); ME.mk = ME.acc = null; }
+  }
+
+  // 餵 GPS：GPS heading（速度 ≥ 1.5 m/s）或前後定位點算行進方向；低速／靜止不轉
+  function feed(p) {
+    var ll = [p.coords.latitude, p.coords.longitude], acc = p.coords.accuracy || 0;
+    var sp = p.coords.speed, hd = p.coords.heading, t = Date.now();
+    HU.tracking = true; HU.last = ll;
+    if (!HU.anchor) HU.anchor = ll;
+    var d = distM(HU.anchor, ll), th = Math.max(12, Math.min(acc, 40) * 0.6);
+    if (hd !== null && hd !== undefined && !isNaN(hd) && sp !== null && sp !== undefined && sp >= 1.5) {
+      HU.lastMoveT = t; setBearing(hd, 'gps-heading');
+      if (d >= th) HU.anchor = ll;
+    } else if (d >= th) {
+      HU.lastMoveT = t; setBearing(bearingDeg(HU.anchor, ll), 'gps-course'); HU.anchor = ll;
+    }
+    cone();
+    navUI();
+  }
+
+  // 跟隨：縮放至少 17；朝前模式時位置點偏下，前方留較多畫面
+  function followTo(ll) {
+    HU.follow = true;
+    HU.auto = true; // 程式自己移動地圖，不算使用者操作
+    markFollow();
+    try {
+      var z = Math.max(map.getZoom(), 17);
+      if (rotOn()) {
+        var p = map.project(ll, z), off = map.getSize().y * 0.22, b = HU.bearing * D2R;
+        map.setView(map.unproject(p.add([off * Math.sin(b), -off * Math.cos(b)]), z), z, { animate: true });
+        if (Math.abs(difDeg(HU.rot, HU.bearing)) > 0.5) applyRot(HU.bearing);
+      } else {
+        map.setView(ll, z, { animate: true });
+        if (isTurned(HU.rot)) applyRot(0);
+      }
+    } finally {
+      var done = false;
+      var clear = function () {
+        if (done) return;
+        done = true; HU.auto = false;
+        map.off('moveend', clear); map.off('zoomend', clear);
+      };
+      map.once('moveend', clear);
+      map.once('zoomend', clear);
+      setTimeout(clear, 900);
+    }
+  }
+
+  function setLocBtn(state) { // 'off' | 'on' | 'paused'
+    var b = $('btn-locate');
+    b.classList.toggle('on', state === 'on');
+    b.classList.toggle('paused', state === 'paused');
+    var label = state === 'on' ? '跟隨中（再按一下關閉導航模式）'
+      : state === 'paused' ? '重新置中（回到我的位置並恢復跟隨）'
+        : '導航模式（持續定位並跟隨）';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', String(state !== 'off'));
+    $('brecenter').classList.toggle('show', state === 'paused');
+  }
+  function markFollow() { if (TRK.on) setLocBtn('on'); }
+
+  // 暫停跟隨：只停自動置中／轉向，地圖停在使用者移到的位置與角度
+  function navPause() {
+    if (!HU.follow) return;
+    HU.follow = false;
+    navUI();
+    setLocBtn('paused');
+  }
+  function navResume() {
+    HU.follow = true;
+    setLocBtn('on');
+    if (HU.last) followTo(HU.last);
+    syncRot();
+  }
+  function navStop() {
+    if (TRK.id !== null) navigator.geolocation.clearWatch(TRK.id);
+    TRK.id = null; TRK.on = false;
+    HU.tracking = false; HU.follow = false; HU.anchor = null; HU.bearing = null; HU.last = null;
+    applyRot(0, true);
+    meDotClear();
+    setLocBtn('off');
+    navUI();
+  }
+  // 地圖選點時須北朝上，否則點到的座標會偏
+  function navNorthUp() {
+    if (!isTurned(HU.rot)) return;
+    navPause();
+    applyRot(0, true);
+  }
+
+  function userBreak() {
+    if (HU.auto) return;
+    if (HU.tracking && HU.follow) navPause();
+  }
+  map.on('dragstart', userBreak);
+  map.on('zoomstart', userBreak);
+  // Leaflet 沒有旋轉手勢；雙指觸控通常會進 zoomstart，這裡再保險聽 touch
+  map.getContainer().addEventListener('touchstart', function (e) {
+    if (e.touches && e.touches.length >= 2) userBreak();
+  }, { passive: true, capture: true });
+
+  // 裝置方位（羅盤）：只在靜止／低速時輔助；iOS 需在使用者點按時要求權限
+  function onOri(e) {
+    var h = null;
+    if (e.webkitCompassHeading !== undefined && e.webkitCompassHeading !== null) h = e.webkitCompassHeading;
+    else if (e.absolute && e.alpha !== null) h = 360 - e.alpha;
+    if (h === null || isNaN(h)) return;
+    var so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    h = wrapDeg(h + so);
+    HU.cmpOn = true;
+    HU.cmp = HU.cmp === null ? h : wrapDeg(HU.cmp + difDeg(HU.cmp, h) * 0.2);
+    var now = Date.now();
+    if (now - HU.cmpT < 300) return;
+    HU.cmpT = now;
+    if (now - HU.lastMoveT > 5000 && HU.tracking && (HU.bearing === null || Math.abs(difDeg(HU.bearing, HU.cmp)) >= 12)) {
+      HU.bearing = null;
+      setBearing(HU.cmp, 'compass');
+    }
+  }
+  var oriOn = false;
+  function listenOri() {
+    if (oriOn) return;
+    oriOn = true;
+    if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', onOri);
+    else window.addEventListener('deviceorientation', onOri);
+  }
+  function askOri() {
+    try {
+      if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(function (s) { if (s === 'granted') listenOri(); }).catch(function () { /* 拒絕就只用 GPS */ });
+      } else if (window.DeviceOrientationEvent) {
+        listenOri();
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function onPos(p) {
+    if (!TRK.on) return;
+    var ll = [p.coords.latitude, p.coords.longitude];
+    meDotSet(ll, p.coords.accuracy);
+    feed(p);
+    if (HU.follow) followTo(ll);
+  }
+  function onPosErr(err) {
+    if (err.code === 1) { navStop(); toast(GEO_ERRORS[1], 6000); return; }
+    toast(GEO_ERRORS[err.code] || '定位失敗，請稍後再試。', 6000);
+  }
+
+  // 定位按鈕：關閉 → 開啟（持續定位＋跟隨）；跟隨中 → 關閉；暫停中 → 恢復跟隨
   $('btn-locate').addEventListener('click', function () {
-    var btn = this;
     if (!('geolocation' in navigator)) { toast('此瀏覽器不支援定位功能'); return; }
     if (!window.isSecureContext) { toast('定位需要 HTTPS 安全連線'); return; }
-    btn.disabled = true;
-    btn.setAttribute('aria-busy', 'true');
+    askOri();
+    if (TRK.on && !HU.follow) { navResume(); return; }
+    if (TRK.on) { navStop(); return; }
+    TRK.on = true;
+    HU.follow = true;
+    setLocBtn('on');
     toast('定位中…');
-    navigator.geolocation.getCurrentPosition(function (pos) {
-      btn.disabled = false;
-      btn.removeAttribute('aria-busy');
-      var ll = [pos.coords.latitude, pos.coords.longitude];
-      var acc = Math.max(5, Math.round(pos.coords.accuracy || 0));
-      if (!locCircle) {
-        locCircle = L.circle(ll, { radius: acc, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.15, interactive: false }).addTo(map);
-        locDot = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map);
-      } else {
-        locCircle.setLatLng(ll).setRadius(acc);
-        locDot.setLatLng(ll);
-      }
-      locDot.bindPopup('你的位置（精度約 ' + acc + ' 公尺）');
-      if (acc > 500) map.fitBounds(locCircle.getBounds()); else map.setView(ll, Math.max(map.getZoom(), 16));
-      toast('已定位，精度約 ' + acc + ' 公尺');
-    }, function (err) {
-      btn.disabled = false;
-      btn.removeAttribute('aria-busy');
-      toast(GEO_ERRORS[err.code] || '定位失敗，請稍後再試。', 6000);
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+    TRK.id = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    navUI();
   });
+
+  $('brecenter').addEventListener('click', function (e) {
+    e.preventDefault();
+    if (TRK.on && !HU.follow) navResume();
+  });
+
+  // 朝前／北朝上 切換
+  function navUI() {
+    var b = $('bnorth');
+    b.classList.toggle('show', HU.tracking);
+    b.classList.toggle('head', HU.mode === 'head');
+    b.querySelector('.ndl').style.transform = 'rotate(' + (-HU.rot) + 'deg)';
+    b.querySelector('small').textContent = HU.mode === 'head' ? '朝前' : '北';
+    var t = HU.mode === 'head' ? '目前：行進方向朝上（按一下改北朝上）' : '目前：北朝上（按一下改行進方向朝上）';
+    b.title = t;
+    b.setAttribute('aria-label', t);
+  }
+  $('bnorth').addEventListener('click', function () {
+    askOri();
+    HU.mode = HU.mode === 'head' ? 'north' : 'head';
+    try { localStorage.setItem(NAV_ORIENT_KEY, HU.mode); } catch (e) { /* 忽略 */ }
+    if (HU.mode === 'head' && HU.tracking && !HU.follow && TRK.on) navResume();
+    syncRot();
+    navUI();
+  });
+  setLocBtn('off');
+  navUI();
 
   // ===== 行程路線 =====
   var routeLayer = L.layerGroup().addTo(map);
@@ -737,6 +995,33 @@
     if (typeof note !== 'string') throw new Error(where + '的備註 note 必須是文字');
     if (note.length > MAX_POINT_NOTE) throw new Error(where + '的備註 note 超過 ' + MAX_POINT_NOTE + ' 字（目前 ' + note.length + ' 字）');
     return { name: name, lat: p.lat, lng: p.lng, note: note };
+  }
+
+  // 選填 path：沿道路的 [緯度, 經度] 陣列（預先算好，前端不呼叫路由 API）
+  function normPath(path, w) {
+    if (path === undefined || path === null) return null;
+    if (!Array.isArray(path)) throw new Error(w + ' path 必須是 [緯度, 經度] 的陣列');
+    if (path.length > MAX_PATH_POINTS) throw new Error(w + ' path 超過 ' + MAX_PATH_POINTS + ' 點（目前 ' + path.length + ' 點）');
+    var out = path.map(function (pt, k) {
+      if (!Array.isArray(pt) || pt.length < 2 || !validLat(pt[0]) || !validLng(pt[1])) {
+        throw new Error(w + ' path 第 ' + (k + 1) + ' 點座標不正確（需為 [緯度, 經度] 數字）');
+      }
+      return [pt[0], pt[1]];
+    });
+    return out.length >= 2 ? out : null; // 少於 2 點畫不成線，退回直線
+  }
+
+  // 選填非負數字（distanceKm、rideMinutes）
+  function optNonNeg(v, where) {
+    if (v === undefined || v === null) return null;
+    if (!isFiniteNum(v) || v < 0) throw new Error(where + ' 必須是 0 以上的數字');
+    return v;
+  }
+
+  function fmtKm(km) { return '約 ' + (km >= 10 ? Math.round(km) : Math.round(km * 10) / 10) + ' km'; }
+  function fmtMinutes(min) {
+    var m = Math.round(min), h = Math.floor(m / 60);
+    return (h ? h + ' 小時 ' : '') + (m % 60) + ' 分';
   }
 
   function validateRoute(d) {
@@ -765,7 +1050,10 @@
         end: normPoint(day.end, w + '終點'),
         lodging: normPoint(day.lodging, w + '住宿點', true),
         waypoints: wps.map(function (p, j) { return normPoint(p, w + '途經點 ' + (j + 1)); }),
-        note: note
+        note: note,
+        path: normPath(day.path, w),
+        distanceKm: optNonNeg(day.distanceKm, w + ' distanceKm'),
+        rideMinutes: optNonNeg(day.rideMinutes, w + ' rideMinutes')
       };
     });
     // 頂層 default 只在 routes/index.json 有作用，路線檔內的值忽略
@@ -817,8 +1105,11 @@
       var color = DAY_COLORS[i % DAY_COLORS.length];
       var pts = [day.start].concat(day.waypoints, [day.end]);
       var lls = pts.map(function (p) { return [p.lat, p.lng]; });
-      routeLayer.addLayer(L.polyline(lls, { color: color, weight: 5, opacity: 0.85 }));
+      // 有預先算好的沿路 path 就畫 path，否則依序連接節點的直線
+      var line = day.path || lls;
+      routeLayer.addLayer(L.polyline(line, { color: color, weight: 5, opacity: 0.85 }));
       bounds = bounds.concat(lls);
+      if (day.path) bounds = bounds.concat(day.path);
       addNode(i, day, '起點', '起', day.start, color);
       day.waypoints.forEach(function (p, j) { addNode(i, day, '途經點 ' + (j + 1), String(j + 1), p, color); });
       addNode(i, day, '終點', '終', day.end, color);
@@ -855,10 +1146,13 @@
     });
     var notes = $('r-notes');
     notes.textContent = '';
+    var shownPath = false, shownLine = false;
     r.days.forEach(function (d, i) {
       if (currentDay !== 'all' && currentDay !== i) return;
+      if (d.path) shownPath = true; else shownLine = true;
       var lines = [
         '起點：' + (d.start.name || '—') + '　終點：' + (d.end.name || '—'),
+        d.distanceKm !== null ? '里程：' + fmtKm(d.distanceKm) + (d.rideMinutes !== null ? '・騎乘約 ' + fmtMinutes(d.rideMinutes) : '') : null,
         d.lodging ? '住宿：' + (d.lodging.name || '—') : null,
         d.waypoints.length ? '途經：' + d.waypoints.map(function (p) { return p.name || '—'; }).join('、') : null,
         d.note ? '備註：' + d.note : null
@@ -867,6 +1161,9 @@
         el('h4', { text: '第 ' + (i + 1) + ' 天' + (d.date ? '・' + d.date : '') })
       ].concat(lines.map(function (t) { return el('p', { text: t }); }))));
     });
+    $('r-line-hint').textContent = shownPath
+      ? '路線沿道路描繪（事先估算，里程為約略值）' + (shownLine ? '；未提供沿路資料的天數以直線連接節點示意' : '') + '。實際道路請按節點的「導航」。'
+      : '路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。';
   }
 
   function showRoute(route) {
@@ -920,16 +1217,24 @@
           sel.appendChild(el('option', { value: String(i), text: label }));
           if (defIdx < 0 && r.default === true && r.demo !== true) defIdx = i;
         });
-        if (defIdx >= 0) {
-          sel.value = String(defIdx);
-          autoLoadDefault(routeIndex[defIdx]);
-        }
+        if (defIdx >= 0) sel.value = String(defIdx);
+        showSelectedName();
+        if (defIdx >= 0) autoLoadDefault(routeIndex[defIdx]);
       })
       .catch(function () {
         sel.textContent = '';
         sel.appendChild(el('option', { value: '', text: '（無法讀取路線清單）' }));
+        showSelectedName();
       });
   }
+
+  // 手機上原生下拉選單收合時會以「…」截斷長名稱，在下方另顯示完整名稱（可換行）
+  function showSelectedName() {
+    var sel = $('r-select');
+    var opt = sel.options[sel.selectedIndex];
+    $('r-select-full').textContent = opt && opt.value !== '' ? opt.textContent : '';
+  }
+  $('r-select').addEventListener('change', showSelectedName);
 
   $('r-load').addEventListener('click', function () {
     var entry = routeIndex[parseInt($('r-select').value, 10)];
