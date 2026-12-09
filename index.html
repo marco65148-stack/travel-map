@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#0b5394">
+  <meta name="theme-color" content="#0b6b4a">
   <title>明洲的旅遊地圖</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -58,6 +58,13 @@
             <label class="chip"><input type="checkbox" id="filter-preset" checked><span>預置景點</span></label>
             <label class="chip"><input type="checkbox" id="filter-mine" checked><span>我的紀錄</span></label>
           </div>
+        </fieldset>
+        <fieldset>
+          <legend>其他圖層</legend>
+          <div class="chips">
+            <label class="chip chip-fuel"><input type="checkbox" id="filter-fuel"><span>加油站</span></label>
+          </div>
+          <p id="fuel-status" class="muted small" aria-live="polite"></p>
         </fieldset>
         <p class="muted" id="filter-count"></p>
       </div>
@@ -113,6 +120,11 @@
 
       <!-- 行程路線 -->
       <div class="panel" data-panel="routes" hidden>
+        <!-- 先放每日 chip 與每日卡片，路線選擇與說明放後面 -->
+        <div id="r-dayview" hidden>
+          <div class="chips day-strip" id="r-days" role="group" aria-label="選擇顯示的天數"></div>
+          <div id="r-notes"></div>
+        </div>
         <label class="field">選擇路線
           <select id="r-select"><option value="">（載入中…）</option></select>
         </label>
@@ -131,8 +143,6 @@
             <summary>路線說明（點此展開／收合）</summary>
             <p id="r-note"></p>
           </details>
-          <div class="chips" id="r-days" role="group" aria-label="選擇顯示的天數"></div>
-          <div id="r-notes"></div>
           <p id="r-line-hint" class="muted small">路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。</p>
         </div>
       </div>
@@ -177,11 +187,21 @@
     </div>
   </section>
 
+  <!-- 今日進度列：今天里程、剩餘、下一站、日落 -->
+  <section id="progress" class="progress" aria-label="今日進度" hidden>
+    <div class="pg-text">
+      <p class="pg-line pg-main"><span id="pg-day" class="pg-day"></span><span id="pg-left" class="pg-big"></span></p>
+      <p class="pg-line" id="pg-next"></p>
+      <p class="pg-line pg-sun"><span id="pg-sunset"></span><span id="pg-count"></span></p>
+    </div>
+    <a id="pg-nav" class="btn btn-primary btn-next" target="_blank" rel="noopener" href="#">導航到下一站</a>
+  </section>
+
   <nav class="bottombar" aria-label="主要功能">
-    <button type="button" class="bb-btn" data-open="filter" aria-label="分類篩選"><span aria-hidden="true">☰</span>篩選</button>
-    <button type="button" class="bb-btn" id="btn-add" aria-label="新增紀錄"><span aria-hidden="true">＋</span>新增</button>
-    <button type="button" class="bb-btn" data-open="routes" aria-label="行程路線"><span aria-hidden="true">⇢</span>路線</button>
-    <button type="button" class="bb-btn" data-open="data" aria-label="資料備份與設定"><span aria-hidden="true">⚙</span>資料</button>
+    <button type="button" class="bb-btn" data-open="filter" aria-label="分類篩選"><svg class="bb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/></svg>篩選</button>
+    <button type="button" class="bb-btn" id="btn-add" aria-label="新增紀錄"><svg class="bb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v9M7.5 12h9"/></svg>新增</button>
+    <button type="button" class="bb-btn" data-open="routes" aria-label="行程路線"><svg class="bb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></svg>路線</button>
+    <button type="button" class="bb-btn" data-open="data" aria-label="資料備份與設定"><svg class="bb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>資料</button>
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

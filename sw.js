@@ -1,7 +1,7 @@
 /* 離線外殼快取。更新網站檔案時請把版本號 +1。
    只快取本站檔案；OSM 圖磚、Nominatim、Google 地圖等外部請求一律不經手。
    使用者資料存在 localStorage，與此快取無關，更換版本不會影響。 */
-const CACHE = 'travel-map-v7';
+const CACHE = 'travel-map-v8';
 const SHELL = [
   './',
   'index.html',
@@ -14,6 +14,7 @@ const SHELL = [
   'manifest.webmanifest',
   'icon.svg',
   'data/places.json',
+  'data/fuel.json',
   'routes/index.json',
   'routes/demo.json',
   'routes/taiwan-ring-2026-12.json'

@@ -24,7 +24,22 @@
     ['transit', '大眾運輸']
   ];
   var DEFAULT_MODE = 'two-wheeler';
-  var DAY_COLORS = ['#c0262d', '#0a58ca', '#157347', '#7a3fc2', '#a35200', '#0f7c86', '#b0306f', '#4d5b16'];
+  // 每日路線色與路線外框色定義在 style.css 的 CSS 變數；這裡讀出實際色值給 SVG 線條用（讀不到時用備援值）
+  var ROOT_CSS = window.getComputedStyle(document.documentElement);
+  function cssVar(name, fallback) {
+    var v = ROOT_CSS.getPropertyValue(name).trim();
+    return v || fallback;
+  }
+  var DAY_COLORS = ['#a1366e', '#0a58ca', '#3d7a1f', '#7a3fc2', '#a35200', '#0f7c86', '#4d5b16', '#6b3a2a']
+    .map(function (c, i) { return cssVar('--day-' + (i + 1), c); });
+  var CASING_COLOR = cssVar('--route-casing', '#ffffff');
+  var FAINT_COLOR = cssVar('--route-faint', '#9aa1a9');
+  var ROUTE_W = 5; // 彩色路線寬度；白外框 = ROUTE_W + 4
+  var LOC_COLOR = cssVar('--loc', '#1f5fae');
+  var FUEL_KEY = 'travel-map-fuel';
+  var WP_MIN_ZOOM = 11;      // 途經點編號在此縮放以上才顯示
+  var FUEL_MIN_CLUSTER_OFF = 13; // 此縮放以上加油站不再聚合
+  var OFF_ROUTE_M = 1000;    // 離路線超過此距離視為偏離
   var REMIND_DAYS = 7;
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -84,6 +99,147 @@
   function todayStr() {
     var d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // 今天（Asia/Taipei 時區）的 YYYY-MM-DD；網址 ?today=YYYY-MM-DD 可覆蓋（測試用）
+  function tripToday() {
+    try {
+      var q = new URLSearchParams(location.search).get('today');
+      if (q && validDate(q)) return q;
+    } catch (e) { /* 忽略 */ }
+    try {
+      var s = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      if (DATE_RE.test(s)) return s;
+    } catch (e2) { /* 舊瀏覽器 */ }
+    return todayStr();
+  }
+  // 實際今天（不受 ?today 覆蓋），用於日落倒數是否有意義
+  function realTaipeiToday() {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return todayStr(); }
+  }
+  var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  function fmtMonthDay(ymd) {
+    if (!validDate(ymd)) return '';
+    var p = ymd.split('-').map(Number);
+    var wd = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+    return p[1] + '/' + p[2] + ' 週' + WEEKDAYS[wd];
+  }
+
+  // ===== 省道盾牌標籤 =====
+  var ROAD_RE = /台\d+[甲乙丙丁戊己庚辛]?/g;
+  function shield(name) { return el('span', { className: 'shield', text: name, 'aria-label': '省道' + name }); }
+  // 將文字切成「文字節點＋盾牌 span」附加到 parent（不使用 innerHTML）
+  function appendWithShields(parent, text) {
+    var s = String(text || ''), last = 0, m;
+    ROAD_RE.lastIndex = 0;
+    while ((m = ROAD_RE.exec(s)) !== null) {
+      if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      parent.appendChild(shield(m[0]));
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+    return parent;
+  }
+  function textWithShields(tag, className, text) { return appendWithShields(el(tag, { className: className }), text); }
+
+  // 每日 note 切句：警告句（黃黑區塊）與其他說明
+  var WARN_RE = /刨鋪|封閉|預警|注意|未確認|不能|禁|改道/;
+  var ALT_RE = /^(【?替代|【?備選|縮短備案|【路線說明】|【來源】|・|[A-Z]\.)/;
+  function splitSentences(text) {
+    return (String(text || '').match(/[^。\n]+。?/g) || []).map(function (s) { return s.trim(); }).filter(function (s) { return s && s !== '。'; });
+  }
+  function classifyNote(text) {
+    var warn = [], rest = [];
+    splitSentences(text).forEach(function (s) { (WARN_RE.test(s) ? warn : rest).push(s); });
+    return { warn: warn, rest: rest };
+  }
+  // 主要道路：由 note 抽出（略過警告句、替代方案與共同說明），去重保留順序
+  function mainRoads(text) {
+    var seen = Object.create(null), out = [];
+    String(text || '').split('\n').forEach(function (line) {
+      var t = line.trim();
+      if (ALT_RE.test(t)) return;
+      splitSentences(t).forEach(function (s) {
+        if (WARN_RE.test(s)) return;
+        (s.match(ROAD_RE) || []).forEach(function (r) { if (!seen[r]) { seen[r] = true; out.push(r); } });
+      });
+    });
+    return out;
+  }
+
+  // 起訖簡稱：去掉括號說明，取到「市」「區」等
+  function shortPlace(name) {
+    var s = String(name || '').replace(/[（(][^）)]*[）)]/g, '').trim();
+    var m = s.match(/^[^市縣]{2,3}[市縣]立(.{2})/);
+    if (m) return m[1];
+    s = s.replace(/周邊$/, '').replace(/(火車站|車站)$/, '').replace(/(市區|大街)$/, '').replace(/(鄉|鎮|市|區)公所$/, '');
+    if (s.length > 4) s = s.slice(0, 2); // 「台南赤崁樓」→「台南」
+    return s || String(name || '');
+  }
+
+  // ===== 地理計算 =====
+  var EARTH_R = 6371008.8;
+  function haversine(a, b) {
+    var p1 = a[0] * Math.PI / 180, p2 = b[0] * Math.PI / 180;
+    var dp = p2 - p1, dl = (b[1] - a[1]) * Math.PI / 180;
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // path 累計大圓距離（公尺）
+  function buildPathInfo(path) {
+    var cum = [0];
+    for (var i = 1; i < path.length; i++) cum.push(cum[i - 1] + haversine(path[i - 1], path[i]));
+    return { path: path, cum: cum, total: cum[cum.length - 1] };
+  }
+  // 投影到 path：找最近線段（以該點為中心的局部平面近似），回傳沿線距離與離線距離（公尺）
+  function projectOnPath(info, ll) {
+    var path = info.path, kx = 111320 * Math.cos(ll[0] * Math.PI / 180), ky = 110540;
+    var best = { off: Infinity, along: 0 };
+    for (var i = 0; i < path.length - 1; i++) {
+      var ax = (path[i][1] - ll[1]) * kx, ay = (path[i][0] - ll[0]) * ky;
+      var bx = (path[i + 1][1] - ll[1]) * kx, by = (path[i + 1][0] - ll[0]) * ky;
+      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      var t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      var px = ax + t * dx, py = ay + t * dy, off = Math.sqrt(px * px + py * py);
+      if (off < best.off) best = { off: off, along: info.cum[i] + t * (info.cum[i + 1] - info.cum[i]) };
+    }
+    return best;
+  }
+
+  // 日落時間（NOAA 太陽位置公式，本機計算）：回傳該日 UTC 午夜起算的分鐘數；極區無日落回 null
+  function sunsetUtcMinutes(lat, lng, ymd) {
+    var p = ymd.split('-').map(Number);
+    var rad = Math.PI / 180;
+    function calc(minUtc) {
+      var jd = Date.UTC(p[0], p[1] - 1, p[2]) / 86400000 + 2440587.5 + minUtc / 1440;
+      var T = (jd - 2451545) / 36525;
+      var L0 = (280.46646 + T * (36000.76983 + T * 0.0003032)) % 360;
+      var M = 357.52911 + T * (35999.05029 - 0.0001537 * T);
+      var e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+      var C = Math.sin(M * rad) * (1.914602 - T * (0.004817 + 0.000014 * T)) + Math.sin(2 * M * rad) * (0.019993 - 0.000101 * T) + Math.sin(3 * M * rad) * 0.000289;
+      var lambda = L0 + C - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * T) * rad);
+      var eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
+      var eps = eps0 + 0.00256 * Math.cos((125.04 - 1934.136 * T) * rad);
+      var decl = Math.asin(Math.sin(eps * rad) * Math.sin(lambda * rad));
+      var y = Math.tan(eps * rad / 2); y *= y;
+      var eqT = 4 / rad * (y * Math.sin(2 * L0 * rad) - 2 * e * Math.sin(M * rad) + 4 * e * y * Math.sin(M * rad) * Math.cos(2 * L0 * rad) -
+        0.5 * y * y * Math.sin(4 * L0 * rad) - 1.25 * e * e * Math.sin(2 * M * rad));
+      var cosH = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl);
+      if (cosH < -1 || cosH > 1) return null;
+      var H = Math.acos(cosH) / rad;
+      return 720 - 4 * lng - eqT + 4 * H;
+    }
+    var first = calc(720 - 4 * lng); // 先以當地正午估算，再以估得的日落時刻修正一次
+    return first === null ? null : calc(first);
+  }
+  function sunsetInfo(lat, lng, ymd) {
+    var m = sunsetUtcMinutes(lat, lng, ymd);
+    if (m === null) return null;
+    var p = ymd.split('-').map(Number);
+    var at = Date.UTC(p[0], p[1] - 1, p[2]) + m * 60000;
+    var local = Math.round(m + 480); // Asia/Taipei = UTC+8，無夏令時間
+    var hh = Math.floor(((local % 1440) + 1440) % 1440 / 60), mm = ((local % 60) + 60) % 60;
+    return { at: at, text: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') };
   }
 
   function fmtDateTime(iso) {
@@ -297,7 +453,7 @@
   function buildPopup(item, mine) {
     var box = el('div', { className: 'popup' });
     box.appendChild(el('h3', { text: item.name }));
-    box.appendChild(el('p', { className: 'tag', text: CATEGORIES[item.category].label + (mine ? '・我的紀錄' : '・預置景點') }));
+    box.appendChild(el('p', { className: 'tag' }, [el('span', { text: CATEGORIES[item.category].label }), el('span', { text: mine ? '我的紀錄' : '預置景點' })]));
     if (mine) {
       if (item.rating) box.appendChild(stars(item.rating));
       if (item.date) box.appendChild(el('p', { className: 'muted', text: item.date }));
@@ -369,6 +525,7 @@
     $('sheet').hidden = false;
     document.body.classList.add('sheet-open');
     if (name === 'data') updateBackupUI();
+    if (name === 'routes') scrollDayChip();
     $('sheet-title').focus();
   }
   function closePanel() {
@@ -391,6 +548,7 @@
     btn.setAttribute('aria-label', sheetCollapsed ? '展開面板' : '收合面板');
     btn.title = sheetCollapsed ? '展開面板' : '收合面板';
     btn.firstElementChild.textContent = sheetCollapsed ? '▴' : '▾';
+    if (!sheetCollapsed && currentPanel === 'routes') scrollDayChip();
   }
 
   document.querySelectorAll('[data-open]').forEach(function (b) {
@@ -805,8 +963,8 @@
         className: 'me41-wrap', iconSize: [56, 56], iconAnchor: [28, 28],
         html: '<div class="me41"><i class="pl"></i><b class="cone" style="display:none"></b><i class="dt"></i></div>'
       }) }).addTo(map);
-      ME.acc = L.circle(ll, { pane: 'meAccP', radius: acc || 0, color: '#1a73e8', weight: 1.5, opacity: 0.7,
-        fillColor: '#1a73e8', fillOpacity: 0.12, interactive: false }).addTo(map);
+      ME.acc = L.circle(ll, { pane: 'meAccP', radius: acc || 0, color: LOC_COLOR, weight: 1.5, opacity: 0.7,
+        fillColor: LOC_COLOR, fillOpacity: 0.12, interactive: false }).addTo(map);
     } else {
       ME.mk.setLatLng(ll);
       ME.acc.setLatLng(ll).setRadius(acc || 0);
@@ -897,6 +1055,7 @@
     meDotClear();
     setLocBtn('off');
     navUI();
+    updateProgress();
   }
   // 地圖選點時須北朝上，否則點到的座標會偏
   function navNorthUp() {
@@ -957,6 +1116,7 @@
     meDotSet(ll, p.coords.accuracy);
     feed(p);
     if (HU.follow) followTo(ll);
+    updateProgress();
   }
   function onPosErr(err) {
     if (err.code === 1) { navStop(); toast(GEO_ERRORS[1], 6000); return; }
@@ -1006,9 +1166,14 @@
   navUI();
 
   // ===== 行程路線 =====
+  // 淡灰的其他天與白色外框放在自建 pane（低於 overlayPane 的彩色路線）
+  var faintPane = map.createPane('routeFaint'); faintPane.style.zIndex = 380; faintPane.style.pointerEvents = 'none';
+  var casingPane = map.createPane('routeCasing'); casingPane.style.zIndex = 390; casingPane.style.pointerEvents = 'none';
   var routeLayer = L.layerGroup().addTo(map);
+  var wpLayer = L.layerGroup(); // 途經點（依縮放顯示）
   var currentRoute = null;
   var currentDay = 'all';
+  var todayIdx = null; // 今天在路線中的第幾天（不在期間內為 null）
 
   function normPoint(p, where, optional) {
     if (p === null || p === undefined) {
@@ -1087,19 +1252,21 @@
     return { name: name, demo: d.demo === true, note: routeNote, dateRange: { start: range.start || '', end: range.end || '' }, days: days };
   }
 
-  function nodeIcon(label, color, shifted) {
-    // label 為固定字或數字、color 取自 DAY_COLORS，皆非使用者輸入
+  function dayClass(i) { return 'd' + ((i % DAY_COLORS.length) + 1); }
+
+  function nodeIcon(label, dayIdx, shifted) {
+    // label 為固定字或數字（非使用者輸入）；顏色由 CSS 類別 .d1–.d8 對應 --day-N 變數
     // shifted：與終點同座標的住宿標記，縮小並往右上偏移，避免完全遮住
     if (shifted) {
       return L.divIcon({
-        className: 'rnode rnode-shift',
-        html: '<span style="background:' + color + '">' + label + '</span>',
+        className: 'rnode rnode-shift ' + dayClass(dayIdx),
+        html: '<span>' + label + '</span>',
         iconSize: [28, 28], iconAnchor: [-6, 34], popupAnchor: [20, -32]
       });
     }
     return L.divIcon({
-      className: 'rnode',
-      html: '<span style="background:' + color + '">' + label + '</span>',
+      className: 'rnode ' + dayClass(dayIdx),
+      html: '<span>' + label + '</span>',
       iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -16]
     });
   }
@@ -1110,67 +1277,208 @@
 
   function routePopup(dayIdx, day, kind, p) {
     var box = el('div', { className: 'popup' });
-    box.appendChild(el('p', { className: 'tag', text: '第 ' + (dayIdx + 1) + ' 天' + (day.date ? '・' + day.date : '') + '・' + kind }));
+    box.appendChild(el('p', { className: 'tag' }, [
+      el('span', { text: '第 ' + (dayIdx + 1) + ' 天' }),
+      day.date ? el('span', { text: fmtMonthDay(day.date) }) : null,
+      el('span', { text: kind })
+    ]));
     box.appendChild(el('h3', { text: p.name || kind }));
-    if (p.note) box.appendChild(el('p', { className: 'note', text: p.note }));
+    if (p.note) box.appendChild(textWithShields('p', 'note', p.note));
     box.appendChild(navBlock(p.lat, p.lng));
     return box;
   }
 
-  function addNode(dayIdx, day, kind, label, p, color, shifted) {
-    var m = L.marker([p.lat, p.lng], { icon: nodeIcon(label, color, shifted), title: (p.name || kind), alt: kind + '：' + (p.name || ''), keyboard: true, zIndexOffset: shifted ? 600 : 500 });
+  function addNode(layer, dayIdx, day, kind, label, p, shifted) {
+    var m = L.marker([p.lat, p.lng], { icon: nodeIcon(label, dayIdx, shifted), title: (p.name || kind), alt: kind + '：' + (p.name || ''), keyboard: true, zIndexOffset: shifted ? 600 : 500 });
     m.bindPopup(function () { return routePopup(dayIdx, day, kind, p); }, { maxWidth: 300, minWidth: 220 });
-    routeLayer.addLayer(m);
+    layer.addLayer(m);
   }
+
+  // 每天的線（path 或節點直線）、累計距離與各站在線上的位置（延遲計算後快取）
+  function dayLine(day) {
+    return day.path || [day.start].concat(day.waypoints, [day.end]).map(function (p) { return [p.lat, p.lng]; });
+  }
+  function dayInfo(day) {
+    if (day._info) return day._info;
+    var info = buildPathInfo(dayLine(day));
+    info.stops = day.waypoints.concat([day.end]).map(function (p) {
+      return { p: p, along: projectOnPath(info, [p.lat, p.lng]).along };
+    }).sort(function (a, b) { return a.along - b.along; });
+    Object.defineProperty(day, '_info', { value: info, enumerable: false });
+    return info;
+  }
+
+  // 途經點只在縮放 >= WP_MIN_ZOOM 時顯示；起訖與住宿一直顯示。只切換途經點圖層，不重建路線
+  function syncWaypointLayer() {
+    var want = !!currentRoute && map.getZoom() >= WP_MIN_ZOOM;
+    if (want && !map.hasLayer(wpLayer)) map.addLayer(wpLayer);
+    else if (!want && map.hasLayer(wpLayer)) map.removeLayer(wpLayer);
+  }
+  map.on('zoomend', syncWaypointLayer);
 
   function renderRoute() {
     routeLayer.clearLayers();
-    if (!currentRoute) return;
+    wpLayer.clearLayers();
+    if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); return; }
     var bounds = [];
     currentRoute.days.forEach(function (day, i) {
-      if (currentDay !== 'all' && currentDay !== i) return;
+      var line = dayLine(day);
+      var active = currentDay === 'all' || currentDay === i;
+      if (!active) {
+        // 非選定的天：淡灰細線，不畫外框、途經點與編號
+        routeLayer.addLayer(L.polyline(line, { pane: 'routeFaint', color: FAINT_COLOR, weight: 2.5, opacity: 0.8, interactive: false }));
+        return;
+      }
       var color = DAY_COLORS[i % DAY_COLORS.length];
-      var pts = [day.start].concat(day.waypoints, [day.end]);
-      var lls = pts.map(function (p) { return [p.lat, p.lng]; });
-      // 有預先算好的沿路 path 就畫 path，否則依序連接節點的直線
-      var line = day.path || lls;
-      routeLayer.addLayer(L.polyline(line, { color: color, weight: 5, opacity: 0.85 }));
-      bounds = bounds.concat(lls);
-      if (day.path) bounds = bounds.concat(day.path);
-      addNode(i, day, '起點', '起', day.start, color);
-      day.waypoints.forEach(function (p, j) { addNode(i, day, '途經點 ' + (j + 1), String(j + 1), p, color); });
-      addNode(i, day, '終點', '終', day.end, color);
+      // 白色外框放在自建 pane（低於 overlayPane），彩色線仍在 overlayPane。
+      // 外框：純白、不透明、比彩色線寬 4px、無填色。彩色線不互動（沒有點擊功能），
+      // 避免點到時瀏覽器在 SVG path 外圍畫出橘＋白兩圈的焦點框。
+      routeLayer.addLayer(L.polyline(line, { pane: 'routeCasing', className: 'route-casing', color: CASING_COLOR,
+        weight: ROUTE_W + 4, opacity: 1, fill: false, lineCap: 'round', lineJoin: 'round', interactive: false }));
+      routeLayer.addLayer(L.polyline(line, { className: 'route-line', color: color,
+        weight: ROUTE_W, opacity: 1, fill: false, lineCap: 'round', lineJoin: 'round', interactive: false }));
+      bounds = bounds.concat(line);
+      addNode(routeLayer, i, day, '起點', '起', day.start);
+      day.waypoints.forEach(function (p, j) {
+        addNode(wpLayer, i, day, '途經點 ' + (j + 1), String(j + 1), p);
+        bounds.push([p.lat, p.lng]);
+      });
+      addNode(routeLayer, i, day, '終點', '終', day.end);
+      bounds.push([day.start.lat, day.start.lng], [day.end.lat, day.end.lng]);
       if (day.lodging) {
-        addNode(i, day, '住宿', '宿', day.lodging, color, samePlace(day.lodging, day.end));
+        addNode(routeLayer, i, day, '住宿', '宿', day.lodging, samePlace(day.lodging, day.end));
         bounds.push([day.lodging.lat, day.lodging.lng]);
       }
     });
     if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    syncWaypointLayer();
     renderRouteInfo();
+    updateProgress();
+    refreshFuel();
+  }
+
+  // ===== 今日進度：剩餘里程、下一站、日落 =====
+  var progressTimer = null;
+  function progressDayIdx() {
+    if (!currentRoute) return null;
+    if (typeof currentDay === 'number' && currentRoute.days[currentDay]) return currentDay;
+    if (todayIdx !== null && currentRoute.days[todayIdx]) return todayIdx;
+    return null;
+  }
+  function myPos() { return TRK.on && HU.last ? HU.last : null; }
+  function fmtKmShort(m) { var km = m / 1000; return (km >= 10 ? Math.round(km) : Math.round(km * 10) / 10) + ' km'; }
+
+  // 目前狀況：剩餘、偏離、下一站（沒有定位時＝起點之後的第一個點）
+  function computeProgress(day) {
+    var info = dayInfo(day), pos = myPos();
+    var res = { info: info, pos: pos, next: null, nextDist: null, left: null, off: null };
+    if (!pos) {
+      res.next = day.waypoints[0] || day.end;
+      return res;
+    }
+    var pr = projectOnPath(info, pos);
+    res.left = Math.max(0, info.total - pr.along);
+    if (pr.off > OFF_ROUTE_M) res.off = pr.off;
+    for (var i = 0; i < info.stops.length; i++) {
+      if (info.stops[i].along > pr.along + 30) { res.next = info.stops[i].p; res.nextDist = info.stops[i].along - pr.along; break; }
+    }
+    if (!res.next) { res.next = day.end; res.nextDist = Math.max(0, info.total - pr.along); }
+    return res;
+  }
+  function nextStopUrl(p) {
+    return 'https://www.google.com/maps/dir/?api=1&destination=' +
+      encodeURIComponent(Number(p.lat).toFixed(6) + ',' + Number(p.lng).toFixed(6)) + '&travelmode=two-wheeler';
+  }
+  function setNextLinks(p) {
+    document.querySelectorAll('.btn-next').forEach(function (a) {
+      if (p) {
+        a.href = nextStopUrl(p);
+        a.setAttribute('aria-label', '用 Google 地圖導航到下一站：' + (p.name || '下一站') + '（機車）');
+        a.removeAttribute('aria-disabled');
+      } else {
+        a.removeAttribute('href');
+        a.setAttribute('aria-disabled', 'true');
+      }
+    });
+  }
+
+  function updateProgress() {
+    var box = $('progress');
+    var idx = progressDayIdx();
+    if (idx === null) {
+      box.hidden = true;
+      clearInterval(progressTimer); progressTimer = null;
+      setNextLinks(null);
+      return;
+    }
+    var day = currentRoute.days[idx];
+    var st = computeProgress(day);
+    var totalKm = day.distanceKm !== null ? day.distanceKm : st.info.total / 1000;
+    $('pg-day').textContent = (idx === todayIdx ? '今天' : '第 ' + (idx + 1) + ' 天') + (day.date ? ' ' + fmtMonthDay(day.date).split(' ')[0] : '');
+    var left = $('pg-left');
+    left.classList.toggle('off', st.off !== null);
+    if (!st.pos) left.textContent = '全程 ' + fmtKmShort(totalKm * 1000);
+    else if (st.off !== null) left.textContent = '偏離路線 約 ' + (st.off >= 10000 ? fmtKmShort(st.off) : Math.round(st.off / 10) * 10 + ' m');
+    else left.textContent = '還剩 ' + fmtKmShort(st.left);
+    // 下一站：名稱可省略號截斷，距離固定顯示
+    var pn = $('pg-next');
+    pn.textContent = '';
+    if (st.pos && st.next) {
+      pn.appendChild(el('span', { className: 'pg-k', text: '下一站' }));
+      pn.appendChild(el('span', { className: 'pg-name', text: st.next.name || '終點' }));
+      if (st.nextDist !== null) pn.appendChild(el('span', { className: 'pg-dist', text: '約 ' + fmtKmShort(st.nextDist) }));
+    }
+    // 日落：有定位用目前位置，否則用該天起點
+    var at = st.pos || [day.start.lat, day.start.lng];
+    var sun = day.date ? sunsetInfo(at[0], at[1], day.date) : null;
+    $('pg-sunset').textContent = sun ? '日落 ' + sun.text : '';
+    var cnt = '';
+    if (sun && day.date === realTaipeiToday()) {
+      var diff = sun.at - Date.now();
+      if (diff <= 0) cnt = '已日落';
+      else {
+        var mins = Math.floor(diff / 60000);
+        cnt = '還有 ' + Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0');
+      }
+    }
+    $('pg-count').textContent = cnt;
+    setNextLinks(st.next);
+    box.hidden = false;
+    if (!progressTimer) progressTimer = setInterval(updateProgress, 30000);
   }
 
   function renderRouteInfo() {
     var r = currentRoute;
     $('r-info').hidden = !r;
+    $('r-dayview').hidden = !r;
     if (!r) return;
     $('r-name').textContent = (r.demo ? '【範例】' : '') + r.name;
     $('r-range').textContent = r.dateRange.start || r.dateRange.end ? '日期：' + (r.dateRange.start || '?') + ' ～ ' + (r.dateRange.end || '?') : '';
     $('r-note-box').hidden = !r.note;
-    $('r-note').textContent = r.note || '';
+    var rn = $('r-note');
+    rn.textContent = '';
+    appendWithShields(rn, r.note || '');
     var box = $('r-days');
     box.textContent = '';
-    function dayBtn(label, val, color) {
+    function dayBtn(label, val, swatchCls) {
       var b = el('button', { type: 'button', className: 'chip chip-btn', 'aria-pressed': String(currentDay === val) }, [
-        color ? el('span', { className: 'swatch', 'aria-hidden': 'true' }) : null, label
+        swatchCls ? el('span', { className: 'swatch ' + swatchCls, 'aria-hidden': 'true' }) : null, label
       ]);
-      if (color) b.firstChild.style.background = color;
-      b.addEventListener('click', function () { currentDay = val; renderRoute(); });
+      b.addEventListener('click', function () {
+        currentDay = val;
+        renderRoute();
+        // 選完回到面板頂端，卡片緊接在 chip 列下方；焦點留在新的同一顆 chip
+        $('sheet-body').scrollTop = 0;
+        var nb = $('r-days').querySelector('[aria-pressed="true"]');
+        if (nb) nb.focus({ preventScroll: true });
+      });
       return b;
     }
     box.appendChild(dayBtn('全部', 'all'));
     r.days.forEach(function (d, i) {
-      box.appendChild(dayBtn('第 ' + (i + 1) + ' 天' + (d.date ? '（' + d.date.slice(5) + '）' : ''), i, DAY_COLORS[i % DAY_COLORS.length]));
+      box.appendChild(dayBtn('第 ' + (i + 1) + ' 天' + (d.date ? '（' + d.date.slice(5) + '）' : ''), i, dayClass(i)));
     });
+    scrollDayChip();
     var notes = $('r-notes');
     notes.textContent = '';
     var shownPath = false, shownLine = false;
@@ -1179,26 +1487,79 @@
       if (d.path) shownPath = true; else shownLine = true;
       var lines = [
         '起點：' + (d.start.name || '—') + '　終點：' + (d.end.name || '—'),
-        d.distanceKm !== null ? '里程：' + fmtKm(d.distanceKm) + (d.rideMinutes !== null ? '・騎乘約 ' + fmtMinutes(d.rideMinutes) : '') : null,
+        d.distanceKm !== null ? '里程：' + fmtKm(d.distanceKm) + (d.rideMinutes !== null ? '，騎乘約 ' + fmtMinutes(d.rideMinutes) : '') : null,
         d.lodging ? '住宿：' + (d.lodging.name || '—') : null,
-        d.waypoints.length ? '途經：' + d.waypoints.map(function (p) { return p.name || '—'; }).join('、') : null,
-        d.note ? '備註：' + d.note : null
+        d.waypoints.length ? '途經：' + d.waypoints.map(function (p) { return p.name || '—'; }).join('、') : null
       ].filter(Boolean);
-      notes.appendChild(el('div', { className: 'day-note' }, [
-        el('h4', { text: '第 ' + (i + 1) + ' 天' + (d.date ? '・' + d.date : '') })
-      ].concat(lines.map(function (t) { return el('p', { text: t }); }))));
+      if (currentDay === i) {
+        notes.appendChild(dayCard(d, i, lines));
+        return;
+      }
+      var block = el('div', { className: 'day-note' }, [
+        el('h4', { text: '第 ' + (i + 1) + ' 天' + (d.date ? '（' + fmtMonthDay(d.date) + '）' : '') })
+      ].concat(lines.map(function (t) { return el('p', { text: t }); })));
+      if (d.note) block.appendChild(appendWithShields(el('p', null, ['備註：']), d.note));
+      notes.appendChild(block);
     });
     $('r-line-hint').textContent = shownPath
       ? '路線沿道路描繪（事先估算，里程為約略值）' + (shownLine ? '；未提供沿路資料的天數以直線連接節點示意' : '') + '。實際道路請按節點的「導航」。'
       : '路線以直線連接各節點，僅供示意；實際道路請按節點的「導航」。';
   }
 
+  // 把選到的天數 chip 水平捲到 chip 列中央（只動水平，不影響面板的垂直捲動）
+  function scrollDayChip() {
+    var box = $('r-days');
+    var b = box && box.querySelector('[aria-pressed="true"]');
+    if (!b || !box.clientWidth) return; // 面板隱藏時量不到寬度，開面板時再捲
+    var target = b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2;
+    box.scrollLeft = Math.max(0, Math.min(target, box.scrollWidth - box.clientWidth));
+  }
+
+  // 選定某一天時的大字卡片
+  function dayCard(d, i, lines) {
+    var card = el('article', { className: 'day-card', 'aria-label': '第 ' + (i + 1) + ' 天行程' });
+    card.appendChild(el('p', { className: 'dc-date', text: (d.date ? fmtMonthDay(d.date) : '第 ' + (i + 1) + ' 天') + (i === todayIdx ? '（今天）' : '') }));
+    // 終點簡稱優先用住宿點（多為城市區域名），沒有住宿再用終點
+    card.appendChild(el('p', { className: 'dc-od', text: shortPlace(d.start.name) + ' → ' + shortPlace((d.lodging || d.end).name) }));
+    var km = d.distanceKm !== null ? d.distanceKm : dayInfo(d).total / 1000;
+    var stats = el('div', { className: 'dc-stats' }, [
+      el('span', { className: 'dc-stat', 'aria-label': '里程約 ' + Math.round(km) + ' 公里' }, [String(Math.round(km)), el('small', { text: 'km' })])
+    ]);
+    if (d.rideMinutes !== null) {
+      var m = Math.round(d.rideMinutes);
+      stats.appendChild(el('span', { className: 'dc-stat', 'aria-label': '騎乘約 ' + Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分' }, [
+        String(Math.floor(m / 60)), el('small', { text: 'h' }), ' ' + (m % 60), el('small', { text: 'm' })
+      ]));
+    }
+    card.appendChild(stats);
+    var roads = mainRoads(d.note);
+    if (roads.length) {
+      card.appendChild(el('div', { className: 'shields' },
+        [el('span', { className: 'dc-label', text: '主要道路' })].concat(roads.map(shield))));
+    }
+    var parts = classifyNote(d.note);
+    if (parts.warn.length) {
+      var ul = el('ul');
+      parts.warn.forEach(function (s) { ul.appendChild(textWithShields('li', null, s)); });
+      card.appendChild(el('section', { className: 'dc-warn', 'aria-label': '注意事項' }, [el('h4', { text: '注意' }), ul]));
+    }
+    card.appendChild(el('a', { className: 'btn btn-primary btn-next', target: '_blank', rel: 'noopener', text: '導航到下一站' }));
+    var more = el('details', { className: 'dc-more' }, [el('summary', { text: '更多' })]);
+    lines.forEach(function (t) { more.appendChild(el('p', { text: t })); });
+    parts.rest.forEach(function (s) { more.appendChild(textWithShields('p', null, s)); });
+    card.appendChild(more);
+    return card;
+  }
+
   function showRoute(route) {
     currentRoute = route;
-    currentDay = 'all';
-    $('r-note-box').open = true; // 新載入的路線預設展開說明，可自行收合
+    todayIdx = null;
+    var today = tripToday();
+    route.days.forEach(function (d, i) { if (todayIdx === null && d.date === today) todayIdx = i; });
+    currentDay = todayIdx !== null ? todayIdx : 'all';
+    $('r-note-box').open = todayIdx === null; // 今日模式時說明預設收合，讓每日卡片優先
     renderRoute();
-    toast('已載入路線：' + (route.demo ? '【範例】' : '') + route.name);
+    toast('已載入路線：' + (route.demo ? '【範例】' : '') + route.name + (todayIdx !== null ? '（今天：第 ' + (todayIdx + 1) + ' 天）' : ''));
   }
 
   var routeIndex = [];
@@ -1288,7 +1649,9 @@
     routeTouched = true;
     try { sessionStorage.setItem(ROUTE_CLEARED_KEY, '1'); } catch (e) { /* 無法使用 sessionStorage 時只影響本頁 */ }
     currentRoute = null;
-    routeLayer.clearLayers();
+    todayIdx = null;
+    currentDay = 'all';
+    renderRoute();
     renderRouteInfo();
   });
 
@@ -1309,7 +1672,110 @@
       .catch(function () { toast('無法載入預置景點'); });
   }
 
+  // ===== 加油站圖層（data/fuel.json，同源靜態檔；第一次開啟才載入）=====
+  var fuel = { on: false, stations: null, loading: null, layer: null };
+  try { fuel.on = localStorage.getItem(FUEL_KEY) === '1'; } catch (e) { /* 忽略 */ }
+
+  function fuelIcon() {
+    return L.divIcon({ className: 'fuel', html: '<span>油</span>', iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12] });
+  }
+  function fuelStr(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
+
+  function loadFuel() {
+    if (fuel.stations) return Promise.resolve(fuel.stations);
+    if (fuel.loading) return fuel.loading;
+    $('fuel-status').classList.remove('err');
+    $('fuel-status').textContent = '加油站資料載入中…';
+    fuel.loading = fetch('data/fuel.json', { cache: 'no-cache' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (data) {
+        var list = data && Array.isArray(data.stations) ? data.stations : null;
+        if (!list) throw new Error('格式不正確');
+        fuel.stations = list.filter(function (s) { return s && validLat(s.lat) && validLng(s.lng); }).slice(0, 20000).map(function (s) {
+          return {
+            name: fuelStr(s.name, 100) || '加油站', brand: fuelStr(s.brand, 60), hours: fuelStr(s.hours, 120),
+            day: validDate(s.day) ? s.day : '', off: isFiniteNum(s.off) && s.off >= 0 ? s.off : null,
+            lat: s.lat, lng: s.lng
+          };
+        });
+        fuel.generated = validDate(data.generated) ? data.generated : '';
+        return fuel.stations;
+      })
+      .catch(function (err) {
+        fuel.loading = null; // 下次開啟可重試
+        throw err;
+      });
+    return fuel.loading;
+  }
+
+  function fuelPopup(s) {
+    var box = el('div', { className: 'popup' });
+    box.appendChild(el('h3', { text: s.name }));
+    var dl = el('dl');
+    if (s.brand && s.brand !== s.name) { dl.appendChild(el('dt', { text: '品牌' })); dl.appendChild(el('dd', { text: s.brand })); }
+    if (s.hours) { dl.appendChild(el('dt', { text: '營業' })); dl.appendChild(el('dd', { text: s.hours === '24/7' ? '24 小時' : s.hours })); }
+    if (s.off !== null) { dl.appendChild(el('dt', { text: '離路線' })); dl.appendChild(el('dd', { text: '約 ' + Math.round(s.off) + ' m' })); }
+    if (s.day) { dl.appendChild(el('dt', { text: '行程' })); dl.appendChild(el('dd', { text: fmtMonthDay(s.day) })); }
+    if (dl.childNodes.length) box.appendChild(dl);
+    box.appendChild(el('a', {
+      className: 'btn btn-primary btn-nav', target: '_blank', rel: 'noopener noreferrer', text: '導航（機車）',
+      href: nextStopUrl(s), 'aria-label': '用 Google 地圖導航到 ' + s.name + '（機車）'
+    }));
+    box.appendChild(el('p', { className: 'src', text: '資料：OpenStreetMap 貢獻者（ODbL），出發前抓取' + (fuel.generated ? '（' + fuel.generated + '）' : '') + '，營業時間以現場為準。' }));
+    return box;
+  }
+
+  // 依路線面板選的天篩選（今日模式預設就是今天）；「全部」時顯示全部
+  function fuelDayFilter() {
+    if (currentRoute && typeof currentDay === 'number' && currentRoute.days[currentDay] && currentRoute.days[currentDay].date) {
+      return currentRoute.days[currentDay].date;
+    }
+    return null;
+  }
+
+  function refreshFuel() {
+    if (fuel.layer) fuel.layer.clearLayers();
+    if (!fuel.on || !fuel.stations) {
+      if (fuel.layer && map.hasLayer(fuel.layer)) map.removeLayer(fuel.layer);
+      return;
+    }
+    if (!fuel.layer) {
+      fuel.layer = L.markerClusterGroup({
+        showCoverageOnHover: false, maxClusterRadius: 45, disableClusteringAtZoom: FUEL_MIN_CLUSTER_OFF, chunkedLoading: true,
+        iconCreateFunction: function (c) {
+          return L.divIcon({ className: 'fuel-cluster', html: '<span>油 ' + Number(c.getChildCount()) + '</span>', iconSize: [40, 28] });
+        }
+      });
+    }
+    var day = fuelDayFilter();
+    var list = fuel.stations.filter(function (s) { return !day || s.day === day; }).map(function (s) {
+      var m = L.marker([s.lat, s.lng], { icon: fuelIcon(), title: s.name, alt: '加油站：' + s.name, keyboard: true });
+      m.bindPopup(function () { return fuelPopup(s); }, { maxWidth: 280, minWidth: 200 });
+      return m;
+    });
+    fuel.layer.addLayers(list);
+    if (!map.hasLayer(fuel.layer)) map.addLayer(fuel.layer);
+    $('fuel-status').classList.remove('err');
+    $('fuel-status').textContent = '顯示 ' + list.length + ' 個加油站' + (day ? '（' + fmtMonthDay(day) + ' 沿線）' : '（全程沿線）');
+  }
+
+  function setFuel(on) {
+    fuel.on = !!on;
+    try { localStorage.setItem(FUEL_KEY, fuel.on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    $('filter-fuel').checked = fuel.on;
+    if (!fuel.on) { refreshFuel(); $('fuel-status').textContent = ''; return; }
+    loadFuel().then(refreshFuel).catch(function (err) {
+      if (!fuel.on) return;
+      var msg = '加油站資料載入失敗（' + (err && err.message ? err.message : '未知錯誤') + '），其他功能不受影響，可稍後再勾選一次重試。';
+      $('fuel-status').classList.add('err');
+      $('fuel-status').textContent = msg;
+      toast('加油站資料載入失敗', 4000);
+    });
+  }
+  $('filter-fuel').addEventListener('change', function (e) { setFuel(e.target.checked); });
+
   // ===== 啟動 =====
+  if (fuel.on) setFuel(true); else $('filter-fuel').checked = false;
   buildFilterUI();
   renderNavSettings();
   updateBackupUI();
