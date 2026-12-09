@@ -131,17 +131,37 @@ body.sheet-open .nav-tools { display: none; }
   box-shadow: 0 -4px 16px rgba(0,0,0,.2);
 }
 .sheet[hidden] { display: none; }
-.sheet-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line);
+/* 手機：面板上緣至少留 80px，避免被頂部備份提醒蓋住 ✕ */
+@supports (height: 100dvh) {
+  .sheet { max-height: min(68vh, calc(100dvh - var(--bar-h) - var(--safe-b) - 80px)); }
 }
-.sheet-head h2 { margin: 0; font-size: 18px; outline: none; }
+.sheet-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  min-height: 48px; padding: 2px 4px 2px 16px; border-bottom: 1px solid var(--line);
+}
+.sheet-head h2 {
+  margin: 0; min-width: 0; font-size: 18px; outline: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sheet-head-btns { flex: none; display: flex; align-items: center; }
+.sheet-head-btns .btn-icon { flex: none; color: var(--text); }
+.sheet-head-btns .btn-icon span { pointer-events: none; line-height: 1; }
 .sheet-body { overflow-y: auto; padding: 8px 16px 16px; -webkit-overflow-scrolling: touch; }
+.sheet-body[hidden] { display: none; }
+/* 收合：只剩標題列 */
+.sheet.collapsed { max-height: none; }
+.sheet.collapsed .sheet-head { border-bottom: none; }
+/* 收合時導航按鈕重新出現，位置移到收合面板上方 */
+body.sheet-collapsed .nav-tools { display: flex; bottom: calc(var(--bar-h) + var(--safe-b) + 48px + 16px); }
 @media (min-width: 768px) {
   .sheet {
     left: 12px; right: auto; top: 12px; width: 380px; max-height: none;
     border-radius: 16px;
   }
+  .sheet.collapsed { bottom: auto; }
+  body.sheet-collapsed .nav-tools { bottom: calc(var(--bar-h) + var(--safe-b) + 28px); }
+  /* 寬螢幕：備份提醒避開左側面板，不再蓋住 ✕ 與收合鈕 */
+  body.sheet-open .banner { left: 404px; }
 }
 
 fieldset { border: none; margin: 8px 0; padding: 0; }

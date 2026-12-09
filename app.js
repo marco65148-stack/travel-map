@@ -365,6 +365,7 @@
     currentPanel = name;
     document.querySelectorAll('.panel').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== name; });
     $('sheet-title').textContent = title || TITLES[name];
+    setSheetCollapsed(false);
     $('sheet').hidden = false;
     document.body.classList.add('sheet-open');
     if (name === 'data') updateBackupUI();
@@ -373,17 +374,43 @@
   function closePanel() {
     if (currentPanel === 'form') clearTempMarker();
     currentPanel = null;
+    setSheetCollapsed(false);
     $('sheet').hidden = true;
     document.body.classList.remove('sheet-open');
+  }
+
+  // 收合／展開：收合時只剩標題列，地圖可見可拖曳
+  var sheetCollapsed = false;
+  function setSheetCollapsed(on) {
+    sheetCollapsed = !!on;
+    var btn = $('sheet-toggle');
+    $('sheet').classList.toggle('collapsed', sheetCollapsed);
+    $('sheet-body').hidden = sheetCollapsed;
+    document.body.classList.toggle('sheet-collapsed', sheetCollapsed);
+    btn.setAttribute('aria-expanded', String(!sheetCollapsed));
+    btn.setAttribute('aria-label', sheetCollapsed ? '展開面板' : '收合面板');
+    btn.title = sheetCollapsed ? '展開面板' : '收合面板';
+    btn.firstElementChild.textContent = sheetCollapsed ? '▴' : '▾';
   }
 
   document.querySelectorAll('[data-open]').forEach(function (b) {
     b.addEventListener('click', function () {
       var name = b.getAttribute('data-open');
-      if (currentPanel === name) closePanel(); else openPanel(name);
+      if (currentPanel === name) {
+        if (sheetCollapsed) setSheetCollapsed(false); else closePanel();
+      } else openPanel(name);
     });
   });
-  $('sheet-close').addEventListener('click', closePanel);
+  $('sheet-toggle').addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setSheetCollapsed(!sheetCollapsed);
+  });
+  $('sheet-close').addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    closePanel();
+  });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (picking) stopPick(); else if (currentPanel) closePanel();

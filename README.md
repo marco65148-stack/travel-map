@@ -121,7 +121,7 @@ python3 -m http.server 8000
 
 ## 更新網站
 
-改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v6'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
+改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v7'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
 
 ## 導航
 
@@ -150,7 +150,7 @@ python3 -m http.server 8000
 - 路線沿路 path 與每日里程顯示（無 path 時退回直線）。
 - 行程路線圖層：讀取 `routes/index.json` 清單、載入多日路線、依天數著色、可切換單日／全部、節點可導航、可匯入本機路線 JSON；附 `routes/demo.json` 範例與格式說明。
 - 路線檔支援頂層／每天／每個節點的 `note`，`index.json` 的 `default` 路線首次開啟自動載入；住宿與終點同座標時標記錯開。
-- Service Worker 離線外殼快取（`travel-map-v6`，帶版本），不快取外部請求，不影響 localStorage。
+- Service Worker 離線外殼快取（`travel-map-v7`，帶版本），不快取外部請求，不影響 localStorage。
 - 防 XSS：所有使用者輸入與外部資料以 `textContent` 渲染，照片連結只允許 http/https，另加 Content-Security-Policy。
 - PWA manifest 與 SVG 圖示。
 

@@ -39,9 +39,12 @@
   <section id="sheet" class="sheet" aria-labelledby="sheet-title" hidden>
     <div class="sheet-head">
       <h2 id="sheet-title" tabindex="-1"></h2>
-      <button type="button" id="sheet-close" class="btn btn-icon" aria-label="關閉面板">✕</button>
+      <div class="sheet-head-btns">
+        <button type="button" id="sheet-toggle" class="btn btn-icon" aria-label="收合面板" aria-expanded="true" aria-controls="sheet-body"><span aria-hidden="true">▾</span></button>
+        <button type="button" id="sheet-close" class="btn btn-icon" aria-label="關閉面板"><span aria-hidden="true">✕</span></button>
+      </div>
     </div>
-    <div class="sheet-body">
+    <div class="sheet-body" id="sheet-body">
 
       <!-- 分類篩選 -->
       <div class="panel" data-panel="filter" hidden>
