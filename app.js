@@ -126,9 +126,17 @@
     return p[1] + '/' + p[2] + ' 週' + WEEKDAYS[wd];
   }
 
-  // ===== 省道盾牌標籤 =====
-  var ROAD_RE = /台\d+[甲乙丙丁戊己庚辛]?/g;
-  function shield(name) { return el('span', { className: 'shield', text: name, 'aria-label': '省道' + name }); }
+  // ===== 省道／縣道盾牌標籤 =====
+  // 省道「台9戊」、縣道「縣道199甲」；縣道一定要有「縣道」前綴，避免把台9戊、8K+211、342K 等數字誤判成路號
+  var ROAD_RE = /台\d+[甲乙丙丁戊己庚辛]?|縣道\d+[甲乙丙丁戊己庚辛]?/g;
+  var COUNTY_PREFIX = '縣道';
+  function shield(name) {
+    if (name.indexOf(COUNTY_PREFIX) === 0) {
+      // 路牌只顯示路號（199、199甲），讀屏念「縣道199」
+      return el('span', { className: 'shield shield-county', text: name.slice(COUNTY_PREFIX.length), 'aria-label': name });
+    }
+    return el('span', { className: 'shield', text: name, 'aria-label': '省道' + name });
+  }
   // 將文字切成「文字節點＋粗體路號」附加到 parent（不使用 innerHTML）。
   // 盾牌只畫在每日卡片的「主要道路」那一列，內文路號一律用粗體純文字。
   function appendRoadText(parent, text) {
@@ -145,7 +153,7 @@
   function textWithRoads(tag, className, text) { return appendRoadText(el(tag, { className: className }), text); }
 
   // 每日 note 切句：警告句（黃黑區塊）與其他說明
-  var WARN_RE = /刨鋪|封閉|預警|注意|未確認|不能|禁|改道/;
+  var WARN_RE = /刨鋪|封閉|封路|施工|補給|預警|注意|未確認|不能|禁|改道/;
   var ALT_RE = /^(【?替代|【?備選|縮短備案|【路線說明】|【來源】|・|[A-Z]\.)/;
   function splitSentences(text) {
     return (String(text || '').match(/[^。\n]+。?/g) || []).map(function (s) { return s.trim(); }).filter(function (s) { return s && s !== '。'; });

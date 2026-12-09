@@ -24,6 +24,10 @@
   --primary-soft: #e8f2ec;
   --on-primary: #ffffff;
   --on-green: var(--on-primary);
+  /* 縣道路牌：白底墨字細框，與綠色省道盾牌區分 */
+  --road-county: var(--bg);
+  --road-county-ink: var(--ink);
+  --road-county-line: var(--ink-2);
 
   /* 定位、導航模式 */
   --accent: #1f5fae;
@@ -388,6 +392,14 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
   font-variant-numeric: tabular-nums;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
   clip-path: polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%);
+}
+/* 縣道：長方形白底路牌（形狀與顏色都和省道不同，不只靠顏色區分） */
+.shield.shield-county {
+  padding: 3px var(--s-2);
+  background: var(--road-county); color: var(--road-county-ink);
+  border: 2px solid var(--road-county-line);
+  border-radius: var(--r-sm);
+  clip-path: none;
 }
 .shields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0; }
 .shields .shield { margin: 0; }
