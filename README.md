@@ -81,10 +81,10 @@ python3 -m http.server 8000
 `routes/demo.json` 是**範例測試資料**（座標隨意、地點名稱皆為「範例」），正式使用時可從 `index.json` 移除。
 也可以用「匯入本機路線」直接開啟手機裡的路線 JSON（只顯示，不會儲存）。
 
-## 目前內建路線：機車環島 2026/12/14–20
+## 目前內建路線：機車環島 2026/12/14–19
 
 - 檔案：`routes/taiwan-ring-2026-12.json`（在 `routes/index.json` 設為 `default`，開啟網站即自動顯示）。
-- 7 天，土城出發、以台3線為主，經台南、墾丁、南迴、花東縱谷、蘇花、北宜回土城。
+- 6 天，土城出發、以台3線為主，經台南、墾丁、南迴、花東縱谷、蘇花、北宜回土城。
 - **里程是 OSRM（開放路網、汽車路網）估算的約略值**，機車騎乘時間亦為推估，非官方數字。
 - **住宿與店家皆未確認**：「宿」只標示城市區域，不是已訂旅館；店家營業時間與公休請自行查證。
 - **車種規定需自行確認**：南迴草埔隧道、蘇花改對普通重型（白牌）與大型重型（黃/紅牌）機車規定不同，出發前請查公路局最新公告與即時路況。
@@ -121,7 +121,7 @@ python3 -m http.server 8000
 
 ## 更新網站
 
-改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v8'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
+改了任何檔案後，請把 `sw.js` 裡的 `CACHE`（目前為 `'travel-map-v9'`）版本號 +1，使用者下次開啟就會更新離線快取。localStorage 的使用者資料不受影響。
 
 ## 導航
 
@@ -150,7 +150,7 @@ python3 -m http.server 8000
 - 路線沿路 path 與每日里程顯示（無 path 時退回直線）。
 - 行程路線圖層：讀取 `routes/index.json` 清單、載入多日路線、依天數著色、可切換單日／全部、節點可導航、可匯入本機路線 JSON；附 `routes/demo.json` 範例與格式說明。
 - 路線檔支援頂層／每天／每個節點的 `note`，`index.json` 的 `default` 路線首次開啟自動載入；住宿與終點同座標時標記錯開。
-- Service Worker 離線外殼快取（`travel-map-v8`，帶版本），不快取外部請求，不影響 localStorage。
+- Service Worker 離線外殼快取（`travel-map-v9`，帶版本），不快取外部請求，不影響 localStorage。
 - 防 XSS：所有使用者輸入與外部資料以 `textContent` 渲染，照片連結只允許 http/https，另加 Content-Security-Policy。
 - PWA manifest 與 SVG 圖示。
 
