@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#0b6b4a">
+  <meta name="theme-color" content="#ffffff">
   <title>明洲的旅遊地圖</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -63,6 +63,7 @@
           <legend>其他圖層</legend>
           <div class="chips">
             <label class="chip chip-fuel"><input type="checkbox" id="filter-fuel"><span>加油站</span></label>
+            <label class="chip chip-alt3" id="filter-alt3-wrap" hidden><input type="checkbox" id="filter-alt3"><span>浪漫台三線（12/14 替代）</span></label>
           </div>
           <p id="fuel-status" class="muted small" aria-live="polite"></p>
         </fieldset>
@@ -150,18 +151,19 @@
       <!-- 資料與設定 -->
       <div class="panel" data-panel="data" hidden>
         <h3>備份狀態</h3>
-        <ul class="status-list">
-          <li id="d-count"></li>
-          <li id="d-last-export"></li>
-          <li id="d-changes"></li>
-          <li id="d-persist"></li>
-        </ul>
+        <dl class="status-list">
+          <div><dt>我的紀錄</dt><dd id="d-count"></dd></div>
+          <div><dt>上次匯出</dt><dd id="d-last-export"></dd></div>
+          <div><dt>匯出後變更</dt><dd id="d-changes"></dd></div>
+          <div><dt>儲存保護</dt><dd id="d-persist"></dd></div>
+        </dl>
         <p class="muted small">所有紀錄只存在這個瀏覽器裡。清除瀏覽器資料或換手機就會遺失，請定期匯出。</p>
         <div class="actions">
           <button type="button" id="d-export" class="btn btn-primary" aria-label="匯出 JSON 備份檔">匯出 JSON</button>
           <label class="btn file-btn" aria-label="選擇要匯入的 JSON 檔">匯入 JSON
             <input type="file" id="d-file" accept="application/json,.json">
           </label>
+          <button type="button" id="d-restore" class="btn btn-text" aria-label="還原到上一次寫入前的資料">還原上一版</button>
         </div>
         <div id="d-import" class="import-box" hidden>
           <p id="d-import-text"></p>
@@ -172,9 +174,6 @@
           </div>
         </div>
         <p id="d-error" class="error" role="alert"></p>
-        <div class="actions">
-          <button type="button" id="d-restore" class="btn" aria-label="還原到上一次寫入前的資料">還原上一版</button>
-        </div>
 
         <h3>導航設定</h3>
         <fieldset>
@@ -194,7 +193,7 @@
       <p class="pg-line" id="pg-next"></p>
       <p class="pg-line pg-sun"><span id="pg-sunset"></span><span id="pg-count"></span></p>
     </div>
-    <a id="pg-nav" class="btn btn-primary btn-next" target="_blank" rel="noopener" href="#">導航到下一站</a>
+    <a id="pg-nav" class="btn btn-primary btn-next" target="_blank" rel="noopener" href="#" aria-label="導航到下一站">導航</a>
   </section>
 
   <nav class="bottombar" aria-label="主要功能">

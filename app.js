@@ -51,6 +51,7 @@
   var MAX_ROUTE_NOTE = 4000;
   var MAX_PATH_POINTS = 5000;
   var NAV_ORIENT_KEY = 'travelmap.navOrient'; // 導航模式：'head'（朝前）或 'north'（北朝上）
+  var ALT3_DATE = '2026-12-14'; // 浪漫台三線替代路線只對應這一天（預設環島路線的第 1 天）
 
   // ===== 小工具 =====
   function $(id) { return document.getElementById(id); }
@@ -128,19 +129,20 @@
   // ===== 省道盾牌標籤 =====
   var ROAD_RE = /台\d+[甲乙丙丁戊己庚辛]?/g;
   function shield(name) { return el('span', { className: 'shield', text: name, 'aria-label': '省道' + name }); }
-  // 將文字切成「文字節點＋盾牌 span」附加到 parent（不使用 innerHTML）
-  function appendWithShields(parent, text) {
+  // 將文字切成「文字節點＋粗體路號」附加到 parent（不使用 innerHTML）。
+  // 盾牌只畫在每日卡片的「主要道路」那一列，內文路號一律用粗體純文字。
+  function appendRoadText(parent, text) {
     var s = String(text || ''), last = 0, m;
     ROAD_RE.lastIndex = 0;
     while ((m = ROAD_RE.exec(s)) !== null) {
       if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
-      parent.appendChild(shield(m[0]));
+      parent.appendChild(el('b', { className: 'road', text: m[0] }));
       last = m.index + m[0].length;
     }
     if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
     return parent;
   }
-  function textWithShields(tag, className, text) { return appendWithShields(el(tag, { className: className }), text); }
+  function textWithRoads(tag, className, text) { return appendRoadText(el(tag, { className: className }), text); }
 
   // 每日 note 切句：警告句（黃黑區塊）與其他說明
   var WARN_RE = /刨鋪|封閉|預警|注意|未確認|不能|禁|改道/;
@@ -250,9 +252,11 @@
   }
 
   var toastTimer = null;
-  function toast(msg, ms) {
+  // kind === 'err'：錯誤吐司（左側琥珀小方塊、可到兩行）；其他一律單行
+  function toast(msg, ms, kind) {
     var t = $('toast');
     t.textContent = msg;
+    t.classList.toggle('err', kind === 'err');
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || 3500);
@@ -324,10 +328,10 @@
       console.warn('主資料格式異常：', e.message);
       try {
         var bak = validateDataset(readJSON(KEYS.bak));
-        toast('本機資料異常，已改讀備份（.bak）。建議立即匯出。', 6000);
+        toast('本機資料異常，已改讀備份（.bak）。建議立即匯出。', 6000, 'err');
         return bak;
       } catch (e2) {
-        toast('本機資料異常且無法讀取備份，原始資料仍保留在瀏覽器中。', 6000);
+        toast('本機資料異常且無法讀取備份，原始資料仍保留在瀏覽器中。', 6000, 'err');
         return [];
       }
     }
@@ -524,6 +528,7 @@
     setSheetCollapsed(false);
     $('sheet').hidden = false;
     document.body.classList.add('sheet-open');
+    markTab(name);
     if (name === 'data') updateBackupUI();
     if (name === 'routes') scrollDayChip();
     $('sheet-title').focus();
@@ -534,6 +539,14 @@
     setSheetCollapsed(false);
     $('sheet').hidden = true;
     document.body.classList.remove('sheet-open');
+    markTab(null);
+  }
+  // 底部列：目前開啟的分頁加 aria-current（樣式用主色文字＋上緣 2px 線）
+  function markTab(name) {
+    document.querySelectorAll('.bb-btn').forEach(function (b) {
+      var key = b.id === 'btn-add' ? 'form' : b.getAttribute('data-open');
+      if (name && key === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
   }
 
   // 收合／展開：收合時只剩標題列，地圖可見可拖曳
@@ -832,16 +845,16 @@
   // ===== 備份提醒 =====
   var bannerDismissed = false;
   function updateBackupUI() {
-    $('d-count').textContent = '我的紀錄：' + records.length + ' 筆';
-    $('d-last-export').textContent = '上次匯出：' + fmtDateTime(meta.lastExportAt);
-    $('d-changes').textContent = '上次匯出後的變更：' + meta.changesSinceExport + ' 筆';
+    $('d-count').textContent = records.length + ' 筆';
+    $('d-last-export').textContent = fmtDateTime(meta.lastExportAt);
+    $('d-changes').textContent = meta.changesSinceExport + ' 筆';
     var pe = $('d-persist');
     if (navigator.storage && navigator.storage.persisted) {
       navigator.storage.persisted().then(function (p) {
-        pe.textContent = p ? '儲存保護：已啟用（瀏覽器不會自動清除）' : '儲存保護：未啟用（空間不足時瀏覽器可能清除資料）';
-      }).catch(function () { pe.textContent = '儲存保護：無法確認'; });
+        pe.textContent = p ? '已啟用（瀏覽器不會自動清除）' : '未啟用（空間不足時瀏覽器可能清除資料）';
+      }).catch(function () { pe.textContent = '無法確認'; });
     } else {
-      pe.textContent = '儲存保護：此瀏覽器不支援';
+      pe.textContent = '此瀏覽器不支援';
     }
 
     var stale = !meta.lastExportAt || (Date.now() - Date.parse(meta.lastExportAt)) > REMIND_DAYS * 86400000;
@@ -916,6 +929,7 @@
     var pad = on ? 0.8 : 0.1;
     if (map._renderer) map._renderer.options.padding = pad;
     Object.keys(map._paneRenderers || {}).forEach(function (k) { map._paneRenderers[k].options.padding = pad; });
+    if (alt3) alt3.renderers.forEach(function (r) { r.options.padding = pad; });
     if (cluster.options && 'removeOutsideVisibleBounds' in cluster.options) {
       if (on) { cluster._rovb = cluster.options.removeOutsideVisibleBounds; cluster.options.removeOutsideVisibleBounds = false; }
       else if (cluster._rovb !== undefined) cluster.options.removeOutsideVisibleBounds = cluster._rovb;
@@ -1119,8 +1133,8 @@
     updateProgress();
   }
   function onPosErr(err) {
-    if (err.code === 1) { navStop(); toast(GEO_ERRORS[1], 6000); return; }
-    toast(GEO_ERRORS[err.code] || '定位失敗，請稍後再試。', 6000);
+    if (err.code === 1) { navStop(); toast(GEO_ERRORS[1], 6000, 'err'); return; }
+    toast(GEO_ERRORS[err.code] || '定位失敗，請稍後再試。', 6000, 'err');
   }
 
   // 定位按鈕：關閉 → 開啟（持續定位＋跟隨）；跟隨中 → 關閉；暫停中 → 恢復跟隨
@@ -1283,7 +1297,7 @@
       el('span', { text: kind })
     ]));
     box.appendChild(el('h3', { text: p.name || kind }));
-    if (p.note) box.appendChild(textWithShields('p', 'note', p.note));
+    if (p.note) box.appendChild(textWithRoads('p', 'note', p.note));
     box.appendChild(navBlock(p.lat, p.lng));
     return box;
   }
@@ -1319,7 +1333,7 @@
   function renderRoute() {
     routeLayer.clearLayers();
     wpLayer.clearLayers();
-    if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); return; }
+    if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); syncAlt3(); return; }
     var bounds = [];
     currentRoute.days.forEach(function (day, i) {
       var line = dayLine(day);
@@ -1355,6 +1369,7 @@
     renderRouteInfo();
     updateProgress();
     refreshFuel();
+    syncAlt3();
   }
 
   // ===== 今日進度：剩餘里程、下一站、日落 =====
@@ -1457,7 +1472,7 @@
     $('r-note-box').hidden = !r.note;
     var rn = $('r-note');
     rn.textContent = '';
-    appendWithShields(rn, r.note || '');
+    appendRoadText(rn, r.note || '');
     var box = $('r-days');
     box.textContent = '';
     function dayBtn(label, val, swatchCls) {
@@ -1498,7 +1513,7 @@
       var block = el('div', { className: 'day-note' }, [
         el('h4', { text: '第 ' + (i + 1) + ' 天' + (d.date ? '（' + fmtMonthDay(d.date) + '）' : '') })
       ].concat(lines.map(function (t) { return el('p', { text: t }); })));
-      if (d.note) block.appendChild(appendWithShields(el('p', null, ['備註：']), d.note));
+      if (d.note) block.appendChild(appendRoadText(el('p', null, ['備註：']), d.note));
       notes.appendChild(block);
     });
     $('r-line-hint').textContent = shownPath
@@ -1540,18 +1555,20 @@
     var parts = classifyNote(d.note);
     if (parts.warn.length) {
       var ul = el('ul');
-      parts.warn.forEach(function (s) { ul.appendChild(textWithShields('li', null, s)); });
+      parts.warn.forEach(function (s) { ul.appendChild(textWithRoads('li', null, s)); }); // 路號為粗體純文字
       card.appendChild(el('section', { className: 'dc-warn', 'aria-label': '注意事項' }, [el('h4', { text: '注意' }), ul]));
     }
     card.appendChild(el('a', { className: 'btn btn-primary btn-next', target: '_blank', rel: 'noopener', text: '導航到下一站' }));
+    if (currentRoute && currentRoute.isDefault && d.date === ALT3_DATE) card.appendChild(alt3Block());
     var more = el('details', { className: 'dc-more' }, [el('summary', { text: '更多' })]);
     lines.forEach(function (t) { more.appendChild(el('p', { text: t })); });
-    parts.rest.forEach(function (s) { more.appendChild(textWithShields('p', null, s)); });
+    parts.rest.forEach(function (s) { more.appendChild(textWithRoads('p', null, s)); });
     card.appendChild(more);
     return card;
   }
 
-  function showRoute(route) {
+  // opts.quiet：開頁自動載入時不顯示吐司（路線已畫在地圖上）；手動載入／匯入才顯示「已載入路線」
+  function showRoute(route, opts) {
     currentRoute = route;
     todayIdx = null;
     var today = tripToday();
@@ -1559,7 +1576,7 @@
     currentDay = todayIdx !== null ? todayIdx : 'all';
     $('r-note-box').open = todayIdx === null; // 今日模式時說明預設收合，讓每日卡片優先
     renderRoute();
-    toast('已載入路線：' + (route.demo ? '【範例】' : '') + route.name + (todayIdx !== null ? '（今天：第 ' + (todayIdx + 1) + ' 天）' : ''));
+    if (!(opts && opts.quiet)) toast('已載入路線');
   }
 
   var routeIndex = [];
@@ -1575,6 +1592,8 @@
       .then(function (d) {
         var route = validateRoute(d);
         if (entry.demo) route.demo = true;
+        // 預設環島路線（index.json 的 default）才提供 12/14 台三線替代
+        if (entry.default === true && entry.demo !== true) route.isDefault = true;
         return route;
       });
   }
@@ -1585,7 +1604,7 @@
     fetchRoute(entry)
       .then(function (route) {
         if (routeTouched || routeClearedThisSession() || currentRoute) return;
-        showRoute(route);
+        showRoute(route, { quiet: true });
       })
       .catch(function (e) { console.warn('預設路線自動載入失敗：', e && e.message); });
   }
@@ -1630,7 +1649,7 @@
     routeTouched = true;
     fetchRoute(entry)
       .then(showRoute)
-      .catch(function (e) { toast('路線載入失敗：' + e.message, 6000); });
+      .catch(function (e) { toast('路線載入失敗：' + e.message, 6000, 'err'); });
   });
 
   $('r-file').addEventListener('change', function (e) {
@@ -1642,7 +1661,7 @@
       var route = validateRoute(d);
       route.name += '（本機匯入）';
       showRoute(route);
-    }).catch(function (err) { toast('路線匯入失敗：' + err.message, 6000); });
+    }).catch(function (err) { toast('路線匯入失敗：' + err.message, 6000, 'err'); });
   });
 
   $('r-clear').addEventListener('click', function () {
@@ -1669,7 +1688,7 @@
             description: typeof p.description === 'string' ? p.description.slice(0, 500) : '' };
         });
       })
-      .catch(function () { toast('無法載入預置景點'); });
+      .catch(function () { toast('無法載入預置景點', 4000, 'err'); });
   }
 
   // ===== 加油站圖層（data/fuel.json，同源靜態檔；第一次開啟才載入）=====
@@ -1769,10 +1788,190 @@
       var msg = '加油站資料載入失敗（' + (err && err.message ? err.message : '未知錯誤') + '），其他功能不受影響，可稍後再勾選一次重試。';
       $('fuel-status').classList.add('err');
       $('fuel-status').textContent = msg;
-      toast('加油站資料載入失敗', 4000);
+      toast('加油站資料載入失敗', 4000, 'err');
     });
   }
   $('filter-fuel').addEventListener('change', function (e) { setFuel(e.target.checked); });
+
+  // ===== 浪漫台三線替代路線（12/14 參考用，預設關閉）=====
+  // 資料：routes/taiwan-3-romantic-d1.json（同源靜態檔，第一次需要時才載入；不呼叫任何路線 API）。
+  // 圖層放在自建 pane「alt3」（介於淡灰線與白外框之間），不進 overlayPane；關閉時連 pane 一起移除。
+  var ALT3_FILE = 'routes/taiwan-3-romantic-d1.json';
+  var ALT3_KEY = 'alt3On';
+  var ALT3_Z = 405;        // 虛線：略高於實色路線（overlayPane 400），低於標記
+  var ALT3_CASING_Z = 385; // 白外框：介於淡灰線（380）與主線白框（390）之間
+  var ALT3_COLOR = cssVar('--alt3', '#e0480b');
+  var ALT3_W = 3;
+  var ALT3_DASH = '8 8';
+  var ALT3_MAX_VIA = 9;
+  var alt3 = { on: false, data: null, loading: null, layer: null, renderers: [] };
+  try { alt3.on = localStorage.getItem(ALT3_KEY) === '1'; } catch (e) { /* 忽略 */ }
+
+  function alt3Available() { return !!(currentRoute && currentRoute.isDefault); }
+
+  function validateAlt3(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('格式不正確');
+    if (d.baseDate !== ALT3_DATE) throw new Error('日期不符');
+    ['distanceKm', 'rideMinutes'].forEach(function (k) { if (!isFiniteNum(d[k]) || d[k] < 0) throw new Error(k + ' 不正確'); });
+    ['deltaKm', 'deltaMinutes'].forEach(function (k) { if (!isFiniteNum(d[k])) throw new Error(k + ' 不正確'); });
+    var path = normPath(d.path, '台三線');
+    if (!path) throw new Error('缺少 path');
+    var via = Array.isArray(d.via) ? d.via.slice(0, ALT3_MAX_VIA).map(function (p, j) { return normPoint(p, '途經點 ' + (j + 1)); }) : [];
+    var note = typeof d.note === 'string' ? d.note : '';
+    var lead = (note.match(/^[^。\n]*。/) || [''])[0].slice(0, 120); // 只取第一句
+    return {
+      distanceKm: d.distanceKm, rideMinutes: d.rideMinutes, deltaKm: d.deltaKm, deltaMinutes: d.deltaMinutes,
+      start: normPoint(d.start, '起點'), end: normPoint(d.end, '終點'), via: via, lead: lead, path: path
+    };
+  }
+
+  function loadAlt3() {
+    if (alt3.data) return Promise.resolve(alt3.data);
+    if (alt3.loading) return alt3.loading;
+    alt3.loading = fetch(ALT3_FILE, { cache: 'no-cache' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (d) { alt3.data = validateAlt3(d); return alt3.data; })
+      .catch(function (err) { alt3.loading = null; throw err; }); // 下次可重試
+    return alt3.loading;
+  }
+
+  // 兩層：白外框在 alt3Casing（385，壓在主線白框之下，分歧段才看得到）；
+  // 虛線在 alt3（405，略高於主線 400、低於標記），與主線重疊的路段也看得出「這段兩條路線共用」。
+  function alt3Pane(name, z) {
+    if (!map.getPane(name)) {
+      var pane = map.createPane(name);
+      pane.style.zIndex = z;
+      pane.style.pointerEvents = 'none';
+    }
+    var r = L.svg({ pane: name, padding: HU.wide ? 0.8 : 0.1 });
+    alt3.renderers.push(r);
+    return r;
+  }
+  function drawAlt3() {
+    if (alt3.layer || !alt3.data) return;
+    var line = alt3.data.path, common = { fill: false, interactive: false, lineJoin: 'round' };
+    alt3.layer = L.layerGroup([
+      L.polyline(line, Object.assign({ pane: 'alt3Casing', renderer: alt3Pane('alt3Casing', ALT3_CASING_Z), className: 'alt3-casing',
+        color: CASING_COLOR, weight: ALT3_W + 4, opacity: 0.95, lineCap: 'round' }, common)),
+      L.polyline(line, Object.assign({ pane: 'alt3', renderer: alt3Pane('alt3', ALT3_Z), className: 'alt3-line',
+        color: ALT3_COLOR, weight: ALT3_W, opacity: 1, dashArray: ALT3_DASH, lineCap: 'butt' }, common))
+    ]).addTo(map); // 不 fitBounds：開啟時地圖停在原處
+  }
+
+  // 關閉：線、SVG 與 pane 都移除，不留 DOM
+  function removeAlt3() {
+    if (alt3.layer) { map.removeLayer(alt3.layer); alt3.layer = null; }
+    alt3.renderers.forEach(function (r) { if (map.hasLayer(r)) map.removeLayer(r); });
+    alt3.renderers = [];
+    ['alt3', 'alt3Casing'].forEach(function (name) {
+      var pane = map.getPane(name);
+      if (pane) { L.DomUtil.remove(pane); delete map._panes[name]; }
+    });
+  }
+
+  function setAlt3(on) {
+    alt3.on = !!on;
+    try { localStorage.setItem(ALT3_KEY, alt3.on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    syncAlt3();
+  }
+
+  // 依「開關＋目前路線是否為預設環島」同步圖層、篩選面板開關與 12/14 卡片
+  function syncAlt3() {
+    var avail = alt3Available();
+    $('filter-alt3-wrap').hidden = !avail;
+    $('filter-alt3').checked = alt3.on;
+    if (!(avail && alt3.on)) removeAlt3();
+    else if (alt3.data) drawAlt3();
+    else {
+      loadAlt3().then(function () {
+        if (alt3.on && alt3Available()) drawAlt3();
+        syncAlt3Card();
+      }).catch(function (err) {
+        if (!alt3.on) return;
+        toast('台三線替代路線載入失敗（' + (err && err.message ? err.message : '未知錯誤') + '）', 5000, 'err');
+        setAlt3(false); // 開關還原
+      });
+    }
+    syncAlt3Card();
+  }
+
+  function fmtKm1(km) { return (Math.round(km * 10) / 10) + ' km'; }
+  function fmtHm(min) { var m = Math.round(min); return Math.floor(m / 60) + ' h ' + (m % 60) + ' m'; }
+  function alt3Summary(d) {
+    var dk = d.deltaKm, dm = d.deltaMinutes, delta;
+    if (dk === 0 && Math.round(dm) === 0) delta = '與主線相同';
+    else {
+      var kmPart = (dk < 0 ? '少 ' : '多 ') + fmtKm1(Math.abs(dk));
+      // 分鐘與里程同向時省略「多／少」，例：比主線多 8.2 km／15 分
+      var minPart = ((dm < 0) === (dk < 0) ? '' : (dm < 0 ? '少 ' : '多 ')) + fmtMinutes(Math.abs(dm));
+      delta = '比主線' + kmPart + '／' + minPart;
+    }
+    return '台三線替代：' + fmtKm1(d.distanceKm) + '、' + fmtHm(d.rideMinutes) + '（' + delta + '）';
+  }
+  function alt3NavUrl(d) {
+    function ll(p) { return Number(p.lat).toFixed(6) + ',' + Number(p.lng).toFixed(6); }
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(ll(d.end)) +
+      (d.via.length ? '&waypoints=' + encodeURIComponent(d.via.map(ll).join('|')) : '') +
+      '&travelmode=two-wheeler';
+  }
+
+  // 圖例：與地圖同樣的白底虛線小色條（SVG 以 DOM API 建立）
+  function alt3Legend() {
+    var NS = 'http://www.w3.org/2000/svg';
+    function node(tag, attrs) {
+      var n = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      return n;
+    }
+    var svg = node('svg', { width: '40', height: '14', viewBox: '0 0 40 14', 'aria-hidden': 'true', focusable: 'false' });
+    svg.appendChild(node('rect', { 'class': 'lg-bg', x: '0', y: '0', width: '40', height: '14', rx: '3' }));
+    svg.appendChild(node('line', { 'class': 'lg-casing', x1: '4', y1: '7', x2: '36', y2: '7', 'stroke-width': String(ALT3_W + 4), 'stroke-linecap': 'round' }));
+    svg.appendChild(node('line', { 'class': 'lg-line', x1: '4', y1: '7', x2: '36', y2: '7', 'stroke-width': String(ALT3_W), 'stroke-dasharray': ALT3_DASH }));
+    return el('p', { className: 'alt3-legend' }, [svg, '虛線＝台三線替代']);
+  }
+
+  // 12/14 卡片區塊：文字不論開關都顯示；圖例只在圖層真的畫出來時出現
+  function alt3Block() {
+    var box = el('section', { className: 'dc-alt', 'aria-label': '浪漫台三線替代路線（參考）' });
+    box.appendChild(el('p', { className: 'dc-alt-sum', text: '台三線替代：讀取中…' }));
+    var btn = el('button', { type: 'button', id: 'alt3-toggle', className: 'btn', onclick: function () { setAlt3(!alt3.on); } });
+    var nav = el('a', { id: 'alt3-nav', className: 'btn', target: '_blank', rel: 'noopener', text: '導航台三線到台中', 'aria-disabled': 'true' });
+    box.appendChild(el('div', { className: 'actions' }, [btn, nav]));
+    fillAlt3Block(box);
+    if (!alt3.data) {
+      loadAlt3().then(syncAlt3Card).catch(function () {
+        var s = box.querySelector('.dc-alt-sum');
+        if (s) s.textContent = '台三線替代：資料暫時無法讀取';
+      });
+    }
+    return box;
+  }
+  function fillAlt3Block(box) {
+    var d = alt3.data;
+    var btn = box.querySelector('#alt3-toggle'), nav = box.querySelector('#alt3-nav'), acts = box.querySelector('.actions');
+    btn.textContent = alt3.on ? '隱藏台三線替代' : '顯示台三線替代';
+    btn.setAttribute('aria-pressed', String(alt3.on));
+    if (d) {
+      // 括號內的差值整段不拆行（textContent 仍是完整一句）
+      var sum = box.querySelector('.dc-alt-sum'), txt = alt3Summary(d), cut = txt.indexOf('（');
+      sum.textContent = '';
+      if (cut > 0) { sum.appendChild(document.createTextNode(txt.slice(0, cut))); sum.appendChild(el('span', { className: 'nowrap', text: txt.slice(cut) })); }
+      else sum.textContent = txt;
+      if (d.lead && !box.querySelector('.dc-alt-note')) box.insertBefore(el('p', { className: 'dc-alt-note muted small', text: d.lead }), acts);
+      nav.href = alt3NavUrl(d);
+      nav.removeAttribute('aria-disabled');
+      nav.setAttribute('aria-label', '用 Google 地圖機車導航，沿台三線到台中（經 ' + d.via.map(function (p) { return p.name; }).join('、') + '）');
+    }
+    var lg = box.querySelector('.alt3-legend');
+    var showLg = alt3.on && !!alt3.layer;
+    if (showLg && !lg) box.insertBefore(alt3Legend(), acts);
+    else if (!showLg && lg) lg.remove();
+  }
+  function syncAlt3Card() {
+    var box = document.querySelector('.dc-alt');
+    if (box) fillAlt3Block(box);
+  }
+  $('filter-alt3').addEventListener('change', function (e) { setAlt3(e.target.checked); });
 
   // ===== 啟動 =====
   if (fuel.on) setFuel(true); else $('filter-fuel').checked = false;
