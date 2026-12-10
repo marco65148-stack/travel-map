@@ -1560,6 +1560,7 @@
       card.appendChild(el('div', { className: 'shields' },
         [el('span', { className: 'dc-label', text: '主要道路' })].concat(roads.map(shield))));
     }
+    card.appendChild(fuelBlock(d));
     var parts = classifyNote(d.note);
     if (parts.warn.length) {
       var ul = el('ul');
@@ -1700,8 +1701,11 @@
   }
 
   // ===== 加油站圖層（data/fuel.json，同源靜態檔；第一次開啟才載入）=====
-  var fuel = { on: false, stations: null, loading: null, layer: null };
-  try { fuel.on = localStorage.getItem(FUEL_KEY) === '1'; } catch (e) { /* 忽略 */ }
+  var fuel = { on: true, stations: null, loading: null, failed: false, layer: null, gapLayer: null };
+  // 沒存過偏好時預設開啟；存過 '0'／'1' 就照存的
+  try { var fuelSaved = localStorage.getItem(FUEL_KEY); if (fuelSaved !== null) fuel.on = fuelSaved === '1'; } catch (e) { /* 忽略 */ }
+  var FUEL_GAP_WARN_KM = 60; // 最長沒油段 ≥ 此值時提醒＋地圖標示
+  var FUEL_GAP_COLOR = cssVar('--danger', '#c62828');
 
   function fuelIcon() {
     return L.divIcon({ className: 'fuel', html: '<span>油</span>', iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12] });
@@ -1711,8 +1715,11 @@
   function loadFuel() {
     if (fuel.stations) return Promise.resolve(fuel.stations);
     if (fuel.loading) return fuel.loading;
-    $('fuel-status').classList.remove('err');
-    $('fuel-status').textContent = '加油站資料載入中…';
+    fuel.failed = false;
+    if (fuel.on) { // 卡片單獨載入（開關關著）時不在篩選面板冒訊息
+      $('fuel-status').classList.remove('err');
+      $('fuel-status').textContent = '加油站資料載入中…';
+    }
     fuel.loading = fetch('data/fuel.json', { cache: 'no-cache' })
       .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
       .then(function (data) {
@@ -1722,6 +1729,7 @@
           return {
             name: fuelStr(s.name, 100) || '加油站', brand: fuelStr(s.brand, 60), hours: fuelStr(s.hours, 120),
             day: validDate(s.day) ? s.day : '', off: isFiniteNum(s.off) && s.off >= 0 ? s.off : null,
+            km: isFiniteNum(s.km) && s.km >= 0 ? s.km : null, hoursSrc: fuelStr(s.hoursSrc, 60),
             lat: s.lat, lng: s.lng
           };
         });
@@ -1730,6 +1738,7 @@
       })
       .catch(function (err) {
         fuel.loading = null; // 下次開啟可重試
+        fuel.failed = true;
         throw err;
       });
     return fuel.loading;
@@ -1740,15 +1749,19 @@
     box.appendChild(el('h3', { text: s.name }));
     var dl = el('dl');
     if (s.brand && s.brand !== s.name) { dl.appendChild(el('dt', { text: '品牌' })); dl.appendChild(el('dd', { text: s.brand })); }
-    if (s.hours) { dl.appendChild(el('dt', { text: '營業' })); dl.appendChild(el('dd', { text: s.hours === '24/7' ? '24 小時' : s.hours })); }
+    dl.appendChild(el('dt', { text: '營業' }));
+    dl.appendChild(el('dd', { text: s.hours
+      ? (s.hours === '24/7' ? '24 小時' : s.hours) + '（來源：' + (s.hoursSrc || 'OpenStreetMap') + '）'
+      : '查不到（OpenStreetMap 沒登載，請以現場為準）' }));
+    if (s.km !== null) { dl.appendChild(el('dt', { text: '路線位置' })); dl.appendChild(el('dd', { text: '當天約第 ' + Math.round(s.km) + ' km' })); }
     if (s.off !== null) { dl.appendChild(el('dt', { text: '離路線' })); dl.appendChild(el('dd', { text: '約 ' + Math.round(s.off) + ' m' })); }
     if (s.day) { dl.appendChild(el('dt', { text: '行程' })); dl.appendChild(el('dd', { text: fmtMonthDay(s.day) })); }
-    if (dl.childNodes.length) box.appendChild(dl);
+    box.appendChild(dl);
     box.appendChild(el('a', {
       className: 'btn btn-primary btn-nav', target: '_blank', rel: 'noopener noreferrer', text: '導航（機車）',
       href: nextStopUrl(s), 'aria-label': '用 Google 地圖導航到 ' + s.name + '（機車）'
     }));
-    box.appendChild(el('p', { className: 'src', text: '資料：OpenStreetMap 貢獻者（ODbL），出發前抓取' + (fuel.generated ? '（' + fuel.generated + '）' : '') + '，營業時間以現場為準。' }));
+    box.appendChild(el('p', { className: 'src', text: '資料：OpenStreetMap 貢獻者（ODbL），只收離路線 1 km 內；營業時間以現場為準。' + (fuel.generated ? '（' + fuel.generated + ' 抓取）' : '') }));
     return box;
   }
 
@@ -1762,6 +1775,8 @@
 
   function refreshFuel() {
     if (fuel.layer) fuel.layer.clearLayers();
+    syncFuelGap(); // 換天、關開關、換路線檔都會經過這裡
+    syncFuelCard();
     if (!fuel.on || !fuel.stations) {
       if (fuel.layer && map.hasLayer(fuel.layer)) map.removeLayer(fuel.layer);
       return;
@@ -1786,10 +1801,14 @@
     $('fuel-status').textContent = '顯示 ' + list.length + ' 個加油站' + (day ? '（' + fmtMonthDay(day) + ' 沿線）' : '（全程沿線）');
   }
 
-  function setFuel(on) {
+  // opts.noSave：開頁套用預設值時不寫 localStorage（使用者沒選過就維持「沒存過」）
+  function setFuel(on, opts) {
     fuel.on = !!on;
-    try { localStorage.setItem(FUEL_KEY, fuel.on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    if (!(opts && opts.noSave)) {
+      try { localStorage.setItem(FUEL_KEY, fuel.on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    }
     $('filter-fuel').checked = fuel.on;
+    syncFuelCard();
     if (!fuel.on) { refreshFuel(); $('fuel-status').textContent = ''; return; }
     loadFuel().then(refreshFuel).catch(function (err) {
       if (!fuel.on) return;
@@ -1800,6 +1819,105 @@
     });
   }
   $('filter-fuel').addEventListener('change', function (e) { setFuel(e.target.checked); });
+
+  // ===== 最長沒油段（每日卡片摘要＋地圖紅色虛線）=====
+  // 站的 km 與 day.distanceKm 同一把尺；前後各加「出發」（0）與「終點」（distanceKm）兩個邊界點
+  function dayKm(d) { return d.distanceKm !== null ? d.distanceKm : dayInfo(d).total / 1000; }
+  function fuelShortName(n) { return n.length > 8 ? n.slice(0, 8) + '…' : n; }
+  function fuelGap(d) {
+    if (!fuel.stations || !d.date) return null;
+    var total = dayKm(d);
+    var list = fuel.stations.filter(function (s) { return s.day === d.date; });
+    var pts = list.filter(function (s) { return s.km !== null; })
+      .map(function (s) { return { km: Math.min(Math.max(s.km, 0), total), name: s.name }; })
+      .sort(function (a, b) { return a.km - b.km; });
+    pts = [{ km: 0, name: '出發' }].concat(pts, [{ km: total, name: '終點' }]);
+    var best = { count: list.length, km: -1, a: pts[0], b: pts[1] };
+    for (var i = 1; i < pts.length; i++) {
+      var g = pts[i].km - pts[i - 1].km;
+      if (g > best.km) { best.km = g; best.a = pts[i - 1]; best.b = pts[i]; }
+    }
+    return best;
+  }
+
+  // 該天 path 上 [kmA, kmB] 的子路徑（path 累計長度 × distanceKm ／ path 總長 換成同一把尺）
+  function subPathKm(d, kmA, kmB) {
+    var info = dayInfo(d), path = info.path, cum = info.cum;
+    if (!(info.total > 0) || path.length < 2) return [];
+    var scale = info.total / (dayKm(d) * 1000 || info.total); // km → path 公尺
+    var mA = Math.max(0, kmA * 1000 * scale), mB = Math.min(info.total, kmB * 1000 * scale);
+    if (mB <= mA) return [];
+    function at(m) {
+      for (var i = 1; i < cum.length; i++) {
+        if (cum[i] >= m) {
+          var seg = cum[i] - cum[i - 1], t = seg > 0 ? (m - cum[i - 1]) / seg : 0;
+          return [path[i - 1][0] + t * (path[i][0] - path[i - 1][0]), path[i - 1][1] + t * (path[i][1] - path[i - 1][1])];
+        }
+      }
+      return path[path.length - 1];
+    }
+    var out = [at(mA)];
+    for (var i = 0; i < cum.length; i++) if (cum[i] > mA && cum[i] < mB) out.push(path[i]);
+    out.push(at(mB));
+    return out;
+  }
+
+  var fuelGapRenderer = null;
+  function syncFuelGap() {
+    if (fuel.gapLayer) { map.removeLayer(fuel.gapLayer); fuel.gapLayer = null; }
+    if (!fuel.on || !fuel.stations || !currentRoute || typeof currentDay !== 'number') return;
+    var d = currentRoute.days[currentDay];
+    var g = d && fuelGap(d);
+    if (!g || g.km < FUEL_GAP_WARN_KM) return;
+    var line = subPathKm(d, g.a.km, g.b.km);
+    if (line.length < 2) return;
+    if (!fuelGapRenderer) {
+      // 自建 pane（402）：在路線線條（overlayPane 400）之上、台三線虛線與標記之下，不攔截點擊
+      var pane = map.createPane('fuelGap');
+      pane.style.zIndex = 402;
+      pane.style.pointerEvents = 'none';
+      fuelGapRenderer = L.svg({ pane: 'fuelGap' });
+    }
+    fuel.gapLayer = L.polyline(line, { pane: 'fuelGap', renderer: fuelGapRenderer, className: 'fuel-gap',
+      color: FUEL_GAP_COLOR, weight: 6, opacity: 0.9, dashArray: '10 8', fill: false, lineCap: 'butt', lineJoin: 'round', interactive: false
+    }).addTo(map);
+  }
+
+  // 每日卡片「加油站」區塊：開關按鈕＋沿線摘要。只更新這個區塊，不重畫整張卡片
+  function fuelBlock(d) {
+    var box = el('section', { className: 'dc-fuel', 'aria-label': '加油站' });
+    box.appendChild(el('p', { className: 'dc-fuel-sum', 'aria-live': 'polite' }));
+    box.appendChild(el('button', { type: 'button', className: 'btn dc-fuel-toggle', onclick: function () { setFuel(!fuel.on); } }));
+    box._day = d;
+    fillFuelBlock(box);
+    if (!fuel.stations) loadFuel().then(syncFuelCard, syncFuelCard);
+    return box;
+  }
+  function fillFuelBlock(box) {
+    var d = box._day, btn = box.querySelector('.dc-fuel-toggle'), sum = box.querySelector('.dc-fuel-sum');
+    btn.textContent = fuel.on ? '隱藏加油站' : '在地圖顯示加油站';
+    btn.setAttribute('aria-pressed', String(fuel.on));
+    var g = d ? fuelGap(d) : null, warn = false, txt;
+    if (!fuel.stations) txt = fuel.failed ? '加油站資料載入失敗' : '加油站資料載入中…';
+    else if (!g || !g.count) {
+      warn = !!g && g.km >= FUEL_GAP_WARN_KM;
+      txt = '沿線 1 km 內查不到加油站';
+    } else {
+      warn = g.km >= FUEL_GAP_WARN_KM;
+      var endName = function (p) {
+        return p.name === '出發' || p.name === '終點' ? p.name : fuelShortName(p.name) + '（第 ' + Math.round(p.km) + ' km）';
+      };
+      txt = '沿線 ' + g.count + ' 站（離路線 1 km 內）；最長沒油段 ' + Math.round(g.km) + ' km（' +
+        endName(g.a) + ' → ' + endName(g.b) + '）';
+    }
+    if (warn) txt = '偏遠路段：' + txt + '，出發前把油加滿。';
+    sum.textContent = txt;
+    box.classList.toggle('warn', warn);
+  }
+  function syncFuelCard() {
+    var box = document.querySelector('.dc-fuel');
+    if (box) fillFuelBlock(box);
+  }
 
   // ===== 浪漫台三線替代路線（12/14 參考用，預設關閉）=====
   // 資料：routes/taiwan-3-romantic-d1.json（同源靜態檔，第一次需要時才載入；不呼叫任何路線 API）。
@@ -1982,7 +2100,7 @@
   $('filter-alt3').addEventListener('change', function (e) { setAlt3(e.target.checked); });
 
   // ===== 啟動 =====
-  if (fuel.on) setFuel(true); else $('filter-fuel').checked = false;
+  if (fuel.on) setFuel(true, { noSave: true }); else $('filter-fuel').checked = false;
   buildFilterUI();
   renderNavSettings();
   updateBackupUI();

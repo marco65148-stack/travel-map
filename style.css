@@ -422,6 +422,26 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 .dc-warn h4 { margin: 0 0 var(--s-1); font-size: var(--fs-sm); font-weight: 700; color: var(--warn-ink); }
 .dc-warn ul { margin: 0; padding-left: 1.2em; }
 .dc-warn li { margin: var(--s-1) 0; line-height: 1.6; word-break: break-word; }
+/* 加油站區塊：摘要＋開關；最長沒油段 ≥ 60 km 時改用 .dc-warn 的黃色配色 */
+.dc-fuel {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3);
+  margin: var(--s-3) 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--line);
+}
+.dc-fuel-sum {
+  flex: 1 1 220px; min-width: 0; margin: 0;
+  font-size: var(--fs-sm); line-height: 1.6; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.dc-fuel-toggle { flex: 0 0 auto; min-height: 44px; font-size: var(--fs-sm); }
+.dc-fuel-toggle[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); font-weight: 600; }
+.dc-fuel.warn {
+  padding: var(--s-3) var(--s-4);
+  background: var(--warn-surface); color: var(--ink);
+  border: 1px solid var(--warn-line); border-radius: var(--r-md);
+}
+.dc-fuel.warn .dc-fuel-sum { font-weight: 600; color: var(--warn-ink); }
+@media (max-width: 420px) {
+  .dc-fuel-toggle { flex: 1 1 100%; }
+}
 .dc-more { margin: var(--s-2) 0 0; border-top: 1px solid var(--line); }
 .dc-more p { margin: var(--s-1) 0 var(--s-2); font-size: var(--fs-sm); white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
 .btn-next { min-height: 48px; font-size: var(--fs-md); }
