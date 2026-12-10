@@ -567,8 +567,7 @@
     document.body.classList.toggle('sheet-collapsed', sheetCollapsed);
     btn.setAttribute('aria-expanded', String(!sheetCollapsed));
     btn.setAttribute('aria-label', sheetCollapsed ? '展開面板' : '收合面板');
-    btn.title = sheetCollapsed ? '展開面板' : '收合面板';
-    btn.firstElementChild.textContent = sheetCollapsed ? '▴' : '▾';
+    btn.title = sheetCollapsed ? '展開面板' : '收合面板'; // 箭頭方向由 CSS 依 .collapsed 旋轉
     if (!sheetCollapsed && currentPanel === 'routes') scrollDayChip();
   }
 
@@ -938,10 +937,11 @@
     if (map._renderer) map._renderer.options.padding = pad;
     Object.keys(map._paneRenderers || {}).forEach(function (k) { map._paneRenderers[k].options.padding = pad; });
     if (alt3) alt3.renderers.forEach(function (r) { r.options.padding = pad; });
-    if (cluster.options && 'removeOutsideVisibleBounds' in cluster.options) {
-      if (on) { cluster._rovb = cluster.options.removeOutsideVisibleBounds; cluster.options.removeOutsideVisibleBounds = false; }
-      else if (cluster._rovb !== undefined) cluster.options.removeOutsideVisibleBounds = cluster._rovb;
-    }
+    [cluster, poi && poi.layer].forEach(function (g) {
+      if (!g || !g.options || !('removeOutsideVisibleBounds' in g.options)) return;
+      if (on) { g._rovb = g.options.removeOutsideVisibleBounds; g.options.removeOutsideVisibleBounds = false; }
+      else if (g._rovb !== undefined) g.options.removeOutsideVisibleBounds = g._rovb;
+    });
     map.fire('moveend');
   }
   function applyRot(deg, instant) {
@@ -1341,7 +1341,7 @@
   function renderRoute() {
     routeLayer.clearLayers();
     wpLayer.clearLayers();
-    if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); syncAlt3(); return; }
+    if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); safeRefreshPois(); syncAlt3(); return; }
     var bounds = [];
     currentRoute.days.forEach(function (day, i) {
       var line = dayLine(day);
@@ -1377,6 +1377,7 @@
     renderRouteInfo();
     updateProgress();
     refreshFuel();
+    safeRefreshPois();
     syncAlt3();
   }
 
@@ -1568,6 +1569,7 @@
       card.appendChild(el('section', { className: 'dc-warn', 'aria-label': '注意事項' }, [el('h4', { text: '注意' }), ul]));
     }
     card.appendChild(el('a', { className: 'btn btn-primary btn-next', target: '_blank', rel: 'noopener', text: '導航到下一站' }));
+    if (d.date) card.appendChild(picksBlock(d));
     if (currentRoute && currentRoute.isDefault && d.date === ALT3_DATE) card.appendChild(alt3Block());
     var more = el('details', { className: 'dc-more' }, [el('summary', { text: '更多' })]);
     lines.forEach(function (t) { more.appendChild(el('p', { text: t })); });
@@ -1919,6 +1921,317 @@
     if (box) fillFuelBlock(box);
   }
 
+  // ===== 順路推薦：景點／美食（data/pois.json，同源靜態檔）=====
+  // 只是參考圖層：不改路線、不讀寫「我的紀錄」（KEYS.*）；偏好只存在 travelmap.poiLayers。
+  // 天數跟著路線面板選的天走（與加油站同一個 fuelDayFilter）。
+  var POI_KEY = 'travelmap.poiLayers';
+  var POI_CATS = { spot: '景點', food: '美食' };
+  var POI_TOP = 3;           // 卡片每類先列幾筆，其餘收進「其他 N 個」
+  var POI_MAX = 2000;
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var poi = { list: null, loading: null, failed: false, generated: '', layer: null, markers: {}, spot: true, food: true, hideDetour: false };
+  (function () {
+    var s = readJSON(POI_KEY);
+    if (!s || typeof s !== 'object') return;
+    ['spot', 'food', 'hideDetour'].forEach(function (k) { if (typeof s[k] === 'boolean') poi[k] = s[k]; });
+  })();
+  function savePoiPrefs() { writeJSON(POI_KEY, { spot: poi.spot, food: poi.food, hideDetour: poi.hideDetour }); }
+
+  function poiUrl(u) { var s = safeUrl(u); return s && s.length <= 500 ? s : ''; }
+  // Google 地圖連結：先過 safeUrl，再限定主機是 google.com（或其子網域）
+  function gmapsUrl(p) {
+    var s = poiUrl(p.gmaps);
+    if (s) {
+      var h = new URL(s).hostname;
+      if (h === 'google.com' || /\.google\.com$/.test(h)) return s;
+    }
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat.toFixed(6) + ',' + p.lng.toFixed(6));
+  }
+  function urlHost(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+
+  function normalizePois(data) {
+    var list = data && Array.isArray(data.pois) ? data.pois : null;
+    if (!list) throw new Error('格式不正確');
+    var seen = Object.create(null);
+    return list.slice(0, POI_MAX).filter(function (p) {
+      return p && typeof p === 'object' && Object.prototype.hasOwnProperty.call(POI_CATS, p.cat) &&
+        validLat(p.lat) && validLng(p.lng) && validDate(p.date) && fuelStr(p.name, 100);
+    }).map(function (p, i) {
+      var id = typeof p.id === 'string' && ID_RE.test(p.id) && !seen[p.id] ? p.id : 'poi-' + i;
+      seen[id] = true;
+      return {
+        id: id, cat: p.cat, date: p.date, name: fuelStr(p.name, 100), town: fuelStr(p.town, 30),
+        address: fuelStr(p.address, 150), lat: p.lat, lng: p.lng,
+        hours: fuelStr(p.hours, 150), hoursSrc: poiUrl(p.hoursSrc), closed: fuelStr(p.closed, 60),
+        closedOnDay: p.closedOnDay === true, detour: p.detour === true,
+        why: fuelStr(p.why, 200), source: poiUrl(p.source), gmaps: fuelStr(p.gmaps, 500),
+        confidence: ['高', '中', '低'].indexOf(p.confidence) >= 0 ? p.confidence : '',
+        offKm: isFiniteNum(p.routeKm) && p.routeKm >= 0 ? p.routeKm : null
+      };
+    });
+  }
+
+  function loadPois() {
+    if (poi.list) return Promise.resolve(poi.list);
+    if (poi.loading) return poi.loading;
+    poi.failed = false;
+    poi.loading = fetch('data/pois.json', { cache: 'no-cache' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (data) {
+        poi.list = normalizePois(data);
+        poi.generated = validDate(data.generated) ? data.generated : '';
+        return poi.list;
+      })
+      .catch(function (err) { poi.loading = null; poi.failed = true; throw err; }); // 下次可重試
+    return poi.loading;
+  }
+
+  function hoursUnknown(p) { return !p.hours || p.hours === '未查證' || p.hours.indexOf('查不到') === 0; }
+  function fmtOffKm(km) { return (Math.round(km * 10) / 10) + ' km'; }
+
+  // 沿當天路線約第幾 km（與加油站同一把尺；只讀 currentRoute，結果快取在該天物件上、不寫回路線）
+  function poiDayKm(p) {
+    if (!currentRoute) return null;
+    var d = null;
+    currentRoute.days.forEach(function (x) { if (!d && x.date === p.date) d = x; });
+    if (!d) return null;
+    if (!d._poiKm) Object.defineProperty(d, '_poiKm', { value: Object.create(null), enumerable: false });
+    if (!(p.id in d._poiKm)) {
+      var info = dayInfo(d);
+      d._poiKm[p.id] = info.total > 0 ? projectOnPath(info, [p.lat, p.lng]).along / info.total * dayKm(d) : null;
+    }
+    return d._poiKm[p.id];
+  }
+
+  // 狀態標籤（文字，不用色點）；popup 已在清單列出營業時間，long 時不重複「未查證」
+  function poiTags(p, long) {
+    var out = [];
+    function tag(text, warn) { out.push(el('span', { className: 'pk-tag' + (warn ? ' warn' : ''), text: text })); }
+    if (p.closedOnDay) tag('當天公休', true);
+    if (p.detour) tag('需繞路' + (p.offKm !== null ? '，離路線 ' + fmtOffKm(p.offKm) : ''), true);
+    if (!long && hoursUnknown(p)) tag('營業時間未查證');
+    if (p.confidence === '低') tag('可信度低，出發前再確認');
+    return out;
+  }
+
+  // 標記圖示：景點＝山形、美食＝碗（inline SVG，以 createElementNS 建立，不用 HTML 字串）
+  function poiGlyph(cat) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    (cat === 'spot'
+      ? ['M2.5 19 9 8.5l3.6 5.6 2.4-3.4 6.5 8.3z']
+      : ['M3.5 11.5h17a8.5 8 0 0 1-17 0z', 'M13.5 3.5 10.8 9', 'M18.5 4.5 14.5 9']
+    ).forEach(function (d) {
+      var path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+  function poiIcon(p) {
+    var cls = 'poi poi-' + p.cat + (p.detour ? ' poi-detour' : '') + (p.closedOnDay ? ' poi-closed' : '');
+    return L.divIcon({ className: cls, html: el('span', null, [poiGlyph(p.cat)]), iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -14] });
+  }
+
+  function poiPopup(p) {
+    var box = el('div', { className: 'popup popup-poi' });
+    box.appendChild(el('h3', { text: p.name }));
+    box.appendChild(el('p', { className: 'tag' }, [
+      el('span', { text: '順路' + POI_CATS[p.cat] }),
+      p.town ? el('span', { text: p.town }) : null,
+      el('span', { text: fmtMonthDay(p.date) })
+    ]));
+    if (p.why) box.appendChild(el('p', { className: 'why', text: p.why }));
+    var tags = poiTags(p, true);
+    if (tags.length) box.appendChild(el('p', { className: 'badges' }, tags));
+    var dl = el('dl');
+    function row(k, v) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: v })); }
+    row('營業', hoursUnknown(p) ? '未查證（找不到官方來源，請以現場為準）' : p.hours);
+    if (p.closed) row('公休', p.closed);
+    if (p.address) row('地址', p.address);
+    var km = poiDayKm(p);
+    if (km !== null) row('路線位置', '當天約第 ' + Math.round(km) + ' km');
+    if (p.offKm !== null) row('離路線', '約 ' + fmtOffKm(p.offKm));
+    box.appendChild(dl);
+    box.appendChild(navBlock(p.lat, p.lng));
+    box.appendChild(el('div', { className: 'links' }, [
+      el('a', { className: 'btn', href: gmapsUrl(p), target: '_blank', rel: 'noopener noreferrer', text: '在 Google 地圖查看' })
+    ]));
+    var src = el('p', { className: 'src' });
+    function srcLink(label, u) {
+      var host = u && urlHost(u);
+      if (!host) return;
+      if (src.childNodes.length) src.appendChild(document.createTextNode('；'));
+      src.appendChild(document.createTextNode(label));
+      src.appendChild(el('a', { href: u, target: '_blank', rel: 'noopener noreferrer nofollow', text: host }));
+    }
+    srcLink('推薦來源：', p.source);
+    srcLink('營業時間：', p.hoursSrc);
+    src.appendChild(document.createTextNode((src.childNodes.length ? '。' : '') + '參考用，不影響路線' + (poi.generated ? '（' + poi.generated + ' 整理）' : '') + '。'));
+    box.appendChild(src);
+    return box;
+  }
+
+  function poiShown(p, day) {
+    return poi[p.cat] && !(poi.hideDetour && p.detour) && (!day || p.date === day);
+  }
+
+  function setPoiStatus(day, counts, hiddenN) {
+    var s = $('poi-status');
+    s.classList.toggle('err', !!(poi.failed && (poi.spot || poi.food)));
+    if (!(poi.spot || poi.food)) { s.textContent = ''; return; }
+    if (!poi.list) { s.textContent = poi.failed ? '順路推薦資料載入失敗，其他功能不受影響；可稍後再勾選一次重試。' : '順路推薦載入中…'; return; }
+    var parts = [];
+    if (poi.spot) parts.push('景點 ' + counts.spot);
+    if (poi.food) parts.push('美食 ' + counts.food);
+    s.textContent = (day ? fmtMonthDay(day) + ' 沿線' : '全程') + '：' + parts.join('、') +
+      (hiddenN ? '（已隱藏 ' + hiddenN + ' 個需繞路）' : '') + '。天數跟著路線面板選的天走。';
+  }
+
+  function refreshPois() {
+    if (poi.layer) poi.layer.clearLayers();
+    poi.markers = {};
+    syncPicksCard();
+    var day = fuelDayFilter();
+    if (!(poi.spot || poi.food) || !poi.list) {
+      if (poi.layer && map.hasLayer(poi.layer)) map.removeLayer(poi.layer);
+      setPoiStatus(day);
+      return;
+    }
+    if (!poi.layer) {
+      poi.layer = L.markerClusterGroup({
+        showCoverageOnHover: false, maxClusterRadius: 40, disableClusteringAtZoom: FUEL_MIN_CLUSTER_OFF,
+        iconCreateFunction: function (c) {
+          return L.divIcon({ className: 'poi-cluster', html: el('span', { text: String(c.getChildCount()) }), iconSize: [36, 36] });
+        }
+      });
+    }
+    var counts = { spot: 0, food: 0 }, hiddenN = 0;
+    var markers = poi.list.filter(function (p) {
+      if (poi[p.cat] && poi.hideDetour && p.detour && (!day || p.date === day)) hiddenN++;
+      return poiShown(p, day);
+    }).map(function (p) {
+      counts[p.cat]++;
+      var m = L.marker([p.lat, p.lng], { icon: poiIcon(p), title: p.name, alt: '順路' + POI_CATS[p.cat] + '：' + p.name, keyboard: true });
+      m.bindPopup(function () { return poiPopup(p); }, { maxWidth: 300, minWidth: 220 });
+      poi.markers[p.id] = m;
+      return m;
+    });
+    poi.layer.addLayers(markers);
+    if (!map.hasLayer(poi.layer)) map.addLayer(poi.layer);
+    setPoiStatus(day, counts, hiddenN);
+  }
+  // 換天、清除路線時呼叫；推薦圖層出錯不影響路線、加油站與紀錄
+  function safeRefreshPois() {
+    try { refreshPois(); } catch (e) { console.warn('順路推薦更新失敗：', e && e.message); }
+  }
+
+  function syncPois(fromUser) {
+    $('filter-spot').checked = poi.spot;
+    $('filter-food').checked = poi.food;
+    $('filter-hide-detour').checked = poi.hideDetour;
+    if ((poi.spot || poi.food) && !poi.list) {
+      loadPois().then(safeRefreshPois).catch(function () {
+        safeRefreshPois();
+        if (fromUser) toast('順路推薦資料載入失敗', 4000, 'err');
+      });
+    }
+    safeRefreshPois();
+  }
+  function setPoiLayer(key, on) {
+    poi[key] = !!on;
+    savePoiPrefs();
+    syncPois(true);
+  }
+  $('filter-spot').addEventListener('change', function (e) { setPoiLayer('spot', e.target.checked); });
+  $('filter-food').addEventListener('change', function (e) { setPoiLayer('food', e.target.checked); });
+  $('filter-hide-detour').addEventListener('change', function (e) { setPoiLayer('hideDetour', e.target.checked); });
+
+  // 點清單列：暫停導航跟隨（同手動拖動地圖）、收合面板、飛到該點並開 popup。
+  // 該類圖層關著時沒有標記，改開一個獨立 popup，不偷偷打開圖層。
+  function focusPoi(p) {
+    if (HU.tracking && HU.follow) navPause();
+    setSheetCollapsed(true);
+    map.setView([p.lat, p.lng], Math.max(map.getZoom(), 15), { animate: false });
+    var m = poi.markers[p.id];
+    if (m && poi.layer && map.hasLayer(poi.layer) && poi.layer.hasLayer(m)) {
+      poi.layer.zoomToShowLayer(m, function () { m.openPopup(); });
+    } else {
+      L.popup({ maxWidth: 300, minWidth: 220 }).setLatLng([p.lat, p.lng]).setContent(poiPopup(p)).openOn(map);
+    }
+  }
+
+  function pickRow(p) {
+    var km = poiDayKm(p), tags = poiTags(p, false);
+    var btn = el('button', { type: 'button', className: 'pk-row' + (p.closedOnDay ? ' pk-closed' : ''), onclick: function () { focusPoi(p); } }, [
+      el('span', { className: 'pk-name', text: p.name }),
+      el('span', { className: 'pk-meta' }, [
+        p.town ? el('span', { text: p.town }) : null,
+        km !== null ? el('span', { text: '約第 ' + Math.round(km) + ' km' }) : null
+      ]),
+      tags.length ? el('span', { className: 'pk-tags' }, tags) : null
+    ]);
+    return el('li', null, [btn]);
+  }
+
+  // 每日卡片「順路推薦」：放在「導航到下一站」與台三線區塊之間；只更新這個區塊
+  function picksBlock(d) {
+    var box = el('section', { className: 'dc-picks', 'aria-label': '順路推薦（參考）' });
+    box._day = d;
+    fillPicksBlock(box);
+    if (!poi.list && !poi.loading) loadPois().then(syncPicksCard, syncPicksCard);
+    return box;
+  }
+  function fillPicksBlock(box) {
+    var d = box._day;
+    var openCats = {};
+    box.querySelectorAll('details[open]').forEach(function (x) { openCats[x.getAttribute('data-cat')] = true; });
+    box.textContent = '';
+    var head = el('h4', { className: 'pk-head' }, [el('span', { text: '順路推薦' })]);
+    box.appendChild(head);
+    if (!poi.list) {
+      box.hidden = false;
+      box.appendChild(el('p', { className: 'pk-note muted small', text: poi.failed ? '順路推薦資料暫時無法讀取。' : '順路推薦載入中…' }));
+      return;
+    }
+    var all = poi.list.filter(function (p) { return p.date === d.date; });
+    box.hidden = !all.length;
+    if (!all.length) return;
+    var shown = all.filter(function (p) { return !(poi.hideDetour && p.detour); });
+    var hiddenN = all.length - shown.length;
+    function along(p) { var k = poiDayKm(p); return k === null ? Infinity : k; }
+    shown.sort(function (a, b) { return along(a) - along(b); });
+    var counts = [];
+    Object.keys(POI_CATS).forEach(function (cat) {
+      var items = shown.filter(function (p) { return p.cat === cat; });
+      if (!items.length) return;
+      counts.push(POI_CATS[cat] + ' ' + items.length);
+      var sec = el('div', { className: 'pk-group pk-group-' + cat });
+      sec.appendChild(el('h5', { className: 'pk-cat', text: POI_CATS[cat] }));
+      var ul = el('ul', { className: 'pk-list' });
+      items.slice(0, POI_TOP).forEach(function (p) { ul.appendChild(pickRow(p)); });
+      sec.appendChild(ul);
+      if (items.length > POI_TOP) {
+        var more = el('details', { className: 'pk-more', 'data-cat': cat }, [el('summary', { text: '其他 ' + (items.length - POI_TOP) + ' 個' + POI_CATS[cat] })]);
+        var ul2 = el('ul', { className: 'pk-list' });
+        items.slice(POI_TOP).forEach(function (p) { ul2.appendChild(pickRow(p)); });
+        more.appendChild(ul2);
+        if (openCats[cat]) more.open = true;
+        sec.appendChild(more);
+      }
+      box.appendChild(sec);
+    });
+    if (counts.length) head.appendChild(el('span', { className: 'pk-count', text: counts.join('、') }));
+    box.appendChild(el('p', { className: 'pk-note muted small', text:
+      (hiddenN ? '已隱藏 ' + hiddenN + ' 個需繞路的點。' : '') + '依沿路先後排序，只供參考，不改路線。' }));
+  }
+  function syncPicksCard() {
+    var box = document.querySelector('.dc-picks');
+    if (box) fillPicksBlock(box);
+  }
+
   // ===== 浪漫台三線替代路線（12/14 參考用，預設關閉）=====
   // 資料：routes/taiwan-3-romantic-d1.json（同源靜態檔，第一次需要時才載入；不呼叫任何路線 API）。
   // 圖層放在自建 pane「alt3」（介於淡灰線與白外框之間），不進 overlayPane；關閉時連 pane 一起移除。
@@ -2005,6 +2318,7 @@
   function syncAlt3() {
     var avail = alt3Available();
     $('filter-alt3-wrap').hidden = !avail;
+    $('filter-other').hidden = !avail;
     $('filter-alt3').checked = alt3.on;
     if (!(avail && alt3.on)) removeAlt3();
     else if (alt3.data) drawAlt3();
@@ -2101,6 +2415,7 @@
 
   // ===== 啟動 =====
   if (fuel.on) setFuel(true, { noSave: true }); else $('filter-fuel').checked = false;
+  syncPois(false);
   buildFilterUI();
   renderNavSettings();
   updateBackupUI();

@@ -40,32 +40,41 @@
     <div class="sheet-head">
       <h2 id="sheet-title" tabindex="-1"></h2>
       <div class="sheet-head-btns">
-        <button type="button" id="sheet-toggle" class="btn btn-icon" aria-label="收合面板" aria-expanded="true" aria-controls="sheet-body"><span aria-hidden="true">▾</span></button>
-        <button type="button" id="sheet-close" class="btn btn-icon" aria-label="關閉面板"><span aria-hidden="true">✕</span></button>
+        <button type="button" id="sheet-toggle" class="btn btn-icon" aria-label="收合面板" aria-expanded="true" aria-controls="sheet-body"><svg class="hd-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
+        <button type="button" id="sheet-close" class="btn btn-icon" aria-label="關閉面板"><svg class="hd-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
     </div>
     <div class="sheet-body" id="sheet-body">
 
       <!-- 分類篩選 -->
       <div class="panel" data-panel="filter" hidden>
+        <fieldset class="layers">
+          <legend>順路推薦（參考，不影響路線）</legend>
+          <div class="chips">
+            <label class="chip chip-poi-spot"><input type="checkbox" id="filter-spot"><span>景點</span></label>
+            <label class="chip chip-poi-food"><input type="checkbox" id="filter-food"><span>美食</span></label>
+            <label class="chip chip-fuel"><input type="checkbox" id="filter-fuel"><span>加油站</span></label>
+          </div>
+          <label class="chip chip-wide chip-detour"><input type="checkbox" id="filter-hide-detour"><span>隱藏需繞路的推薦</span></label>
+          <p id="poi-status" class="muted small" aria-live="polite"></p>
+          <p id="fuel-status" class="muted small" aria-live="polite"></p>
+        </fieldset>
+        <fieldset id="filter-other" hidden>
+          <legend>替代路線</legend>
+          <div class="chips">
+            <label class="chip chip-alt3" id="filter-alt3-wrap" hidden><input type="checkbox" id="filter-alt3"><span>浪漫台三線（12/14 替代）</span></label>
+          </div>
+        </fieldset>
         <fieldset>
-          <legend>顯示分類</legend>
+          <legend>我的紀錄與預置景點</legend>
           <div class="chips" id="filter-cats"></div>
         </fieldset>
         <fieldset>
-          <legend>資料來源</legend>
+          <legend>來源</legend>
           <div class="chips">
             <label class="chip"><input type="checkbox" id="filter-preset" checked><span>預置景點</span></label>
             <label class="chip"><input type="checkbox" id="filter-mine" checked><span>我的紀錄</span></label>
           </div>
-        </fieldset>
-        <fieldset>
-          <legend>其他圖層</legend>
-          <div class="chips">
-            <label class="chip chip-fuel"><input type="checkbox" id="filter-fuel"><span>加油站</span></label>
-            <label class="chip chip-alt3" id="filter-alt3-wrap" hidden><input type="checkbox" id="filter-alt3"><span>浪漫台三線（12/14 替代）</span></label>
-          </div>
-          <p id="fuel-status" class="muted small" aria-live="polite"></p>
         </fieldset>
         <p class="muted" id="filter-count"></p>
       </div>
