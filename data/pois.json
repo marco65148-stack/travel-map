@@ -392,7 +392,7 @@
    "address": "南投縣竹山鎮大公街發財街4號",
    "lat": 23.816634,
    "lng": 120.721416,
-   "hours": "未查證",
+   "hours": "營業時間未確認，出發前請先電話確認",
    "hoursSrc": "",
    "closed": "",
    "closedOnDay": false,
@@ -401,7 +401,9 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=23.81663359,120.72141599",
    "confidence": "低",
    "detour": false,
-   "routeKm": 1.3
+   "routeKm": 1.3,
+   "checkedAt": "2026-12-11",
+   "checkNote": "官方來源查不到營業時間"
   },
   {
    "id": "p25",
@@ -416,12 +418,15 @@
    "hoursSrc": "https://www.taisugar.com.tw/chinese/Attractions_detail.aspx?n=10048&p=0&s=2",
    "closed": "全年無休",
    "closedOnDay": false,
-   "why": "台灣第一座現代化糖廠免費逛、順路搭五分車",
+   "why": "台灣第一座現代化糖廠免費逛；五分車只在週六日與國定假日開，12/16 週三平日不載散客（30 人以上團體才預約發車）",
    "source": "https://www.taisugar.com.tw/chinese/Attractions_detail.aspx?n=10048&p=0&s=2",
    "gmaps": "https://www.google.com/maps/search/?api=1&query=22.755146,120.313803",
    "confidence": "高",
    "detour": false,
-   "routeKm": 0.2
+   "routeKm": 0.2,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://www.taisugar.com.tw/chinese/Attractions_detail.aspx?n=10048&p=27&s=31&t1=&t2=",
+   "checkNote": "五分車平日不載散客，已刪「順路搭五分車」"
   },
   {
    "id": "p26",
@@ -572,7 +577,7 @@
    "address": "屏東縣潮州鎮新生路149號",
    "lat": 22.551515,
    "lng": 120.540019,
-   "hours": "未查證",
+   "hours": "營業時間未確認，出發前請先電話確認",
    "hoursSrc": "",
    "closed": "查不到（店休見FB公告）",
    "closedOnDay": false,
@@ -581,7 +586,9 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=22.551515,120.540019",
    "confidence": "中",
    "detour": false,
-   "routeKm": 0.1
+   "routeKm": 0.1,
+   "checkedAt": "2026-12-11",
+   "checkNote": "官方來源查不到營業時間"
   },
   {
    "id": "p34",
@@ -592,7 +599,7 @@
    "address": "屏東縣枋寮鄉木棧道1號（枋寮漁港內防波堤旁）",
    "lat": 22.360435,
    "lng": 120.593898,
-   "hours": "未查證",
+   "hours": "營業時間未確認，出發前請先電話確認",
    "hoursSrc": "",
    "closed": "週一",
    "closedOnDay": false,
@@ -601,7 +608,9 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=22.360435,120.593898",
    "confidence": "中",
    "detour": false,
-   "routeKm": 0.5
+   "routeKm": 0.5,
+   "checkedAt": "2026-12-11",
+   "checkNote": "官方來源查不到營業時間"
   },
   {
    "id": "p35",
@@ -652,7 +661,7 @@
    "address": "屏東縣滿州鄉滿州村中山路43號",
    "lat": 21.9945,
    "lng": 120.86396,
-   "hours": "未查證",
+   "hours": "營業時間未確認，出發前請先電話確認",
    "hoursSrc": "",
    "closed": "",
    "closedOnDay": false,
@@ -661,7 +670,9 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=21.9945,120.86396",
    "confidence": "中",
    "detour": false,
-   "routeKm": 2.3
+   "routeKm": 2.3,
+   "checkedAt": "2026-12-11",
+   "checkNote": "官方來源查不到營業時間"
   },
   {
    "id": "p38",
@@ -692,16 +703,19 @@
    "address": "屏東縣牡丹鄉旭海村",
    "lat": 22.205309,
    "lng": 120.890922,
-   "hours": "08:00-17:00，週二休園（屏東縣牡丹鄉公所公告；牡丹心旅行頁寫09:00-17:00，以現場為準）",
-   "hoursSrc": "https://www.pthg.gov.tw/TownMdt/",
+   "hours": "09:00-17:00，週二休園（12/17 週四照常開）",
+   "hoursSrc": "https://www.mudan-xin.com/product/8/data/24",
    "closed": "週二",
    "closedOnDay": false,
-   "why": "全台最接近太平洋的大草原；注意12/17為週四可能休園、出發前請電洽08-8831223確認",
+   "why": "全台最接近太平洋的大草原；固定只休週二，12/17 週四照常開",
    "source": "https://www.pthg.gov.tw/TownMdt/News_Content.aspx?n=C20E020DF76BD0FF&s=A3BA1CFCDF72528C",
    "gmaps": "https://www.google.com/maps/search/?api=1&query=22.205309,120.890922",
-   "confidence": "低",
+   "confidence": "中",
    "detour": false,
-   "routeKm": 1.2
+   "routeKm": 1.2,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://www.mudan-xin.com/product/8/data/24",
+   "checkNote": "刪除沒有來源的「週四可能休園」"
   },
   {
    "id": "p40",
@@ -816,12 +830,15 @@
    "hoursSrc": "",
    "closed": "",
    "closedOnDay": false,
-   "why": "縱谷稻田大道適合騎車漫遊拍照",
+   "why": "縱谷稻田大道拍照；汽機車（含電動機車）禁止進入，機車停周邊合法停車處，再步行或騎單車，違規罰 900–1,800 元",
    "source": "https://www.tad.gov.tw/m1.aspx?id=A12-00329&sNo=0001016",
    "gmaps": "https://www.google.com/maps/search/?api=1&query=23.098776,121.2126",
    "confidence": "高",
    "detour": true,
-   "routeKm": 3.1
+   "routeKm": 3.1,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://www.cna.com.tw/postwrite/chi/447612",
+   "checkNote": "改正「適合騎車漫遊」：機車禁入"
   },
   {
    "id": "p49",
@@ -916,12 +933,15 @@
    "hoursSrc": "",
    "closed": "",
    "closedOnDay": false,
-   "why": "蘇花最壯麗的斷崖海景北上順向可停",
+   "why": "蘇花最壯麗的斷崖海景，北上順向可停；崇德休憩區已重新開放，崇德步道、匯德休憩區仍封閉，出發當天先看太管處公告",
    "source": "https://www.tad.gov.tw/m1.aspx?id=2228&sno=0001016",
    "gmaps": "https://www.google.com/maps/search/?api=1&query=24.210420,121.679190",
    "confidence": "中",
    "detour": false,
-   "routeKm": 0.0
+   "routeKm": 0.0,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://insidehualien.com/zh-tw/taroko/qingshui-cliffs/",
+   "checkNote": "第三方整理太管處公告（2026-12-10）；官網本次未能開啟"
   },
   {
    "id": "p54",
@@ -972,8 +992,8 @@
    "address": "花蓮縣玉里鎮中山路二段94號",
    "lat": 23.333846,
    "lng": 121.314881,
-   "hours": "未查證",
-   "hoursSrc": "",
+   "hours": "營業時間未確認（網誌寫 08:00-17:00，另有說法只開到 15:00），建議中午前到",
+   "hoursSrc": "https://sekainomys.com/hualien-yuli-traditional-noodle/",
    "closed": "週一公休",
    "closedOnDay": false,
    "why": "六十年老店大骨湯配Q彈油麵",
@@ -981,7 +1001,10 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=23.333846,121.314881",
    "confidence": "中",
    "detour": false,
-   "routeKm": 0.5
+   "routeKm": 0.5,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://sekainomys.com/hualien-yuli-traditional-noodle/",
+   "checkNote": "收店時間說法不一，未照 Muse 改成 15:00"
   },
   {
    "id": "p57",
@@ -1232,8 +1255,8 @@
    "address": "新北市坪林區坪林街28號",
    "lat": 24.936739,
    "lng": 121.711955,
-   "hours": "未查證",
-   "hoursSrc": "",
+   "hours": "週六 11:00-17:00（非官方：網誌與 Google 商家資料）",
+   "hoursSrc": "https://lucharger.com/%E5%9D%AA%E6%9E%97%E8%80%81%E8%A1%97%E5%B0%8F%E5%90%83%E5%BA%97/",
    "closed": "僅星期六日營業",
    "closedOnDay": false,
    "why": "北宜中途茶香小吃補給剛好遇週六",
@@ -1241,7 +1264,10 @@
    "gmaps": "https://www.google.com/maps/search/?api=1&query=24.936739,121.711955",
    "confidence": "中",
    "detour": false,
-   "routeKm": 0.2
+   "routeKm": 0.2,
+   "checkedAt": "2026-12-11",
+   "checkSrc": "https://lucharger.com/%E5%9D%AA%E6%9E%97%E8%80%81%E8%A1%97%E5%B0%8F%E5%90%83%E5%BA%97/",
+   "checkNote": "週六 11:00 才開"
   },
   {
    "id": "p74",

@@ -1,7 +1,8 @@
-/* Hallmark · checked: 2026-12-09 · genre: modern-minimal (inferred) · shape: app screen · scope: app · surface: absolute (white panels over the map tiles)
+/* Hallmark · checked: 2026-12-11 · genre: modern-minimal (inferred) · shape: app screen · scope: app · surface: absolute (white panels over the map tiles)
  * Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, the shell stays the project's own (map, bottom bar, sheet) by design; green kept only for the primary action, the current tab and the road shield
  * floor: overflow-x clip on html and body; motion fallbacks for toast, needle, cone, pulse and map rotation; colours only through tokens
- * built: the project · redesign: polish (v10) · v2.0.0 */
+ * v15: sticky next-stop action, day colour on the card, popups re-ordered (hours row, full-width nav last), 44px targets, 13px floor / 15px ride info, two warning styles only (.warn-side, .warn-block)
+ * built: the project · redesign: polish (v15) · v2.0.0 */
 
 /* 配色：公路綠只用在主按鈕、選中狀態與路牌；外框一律白底墨字細線；琥珀只用在警告 */
 :root {
@@ -83,6 +84,7 @@
   --fs-lg: 18px;
   --fs-xl: 22px;
   --fs-2xl: 28px;
+  --fs-3xl: 34px; /* 每日卡片的大數字 */
   /* 間距 4/8/12/16/24/32 */
   --s-1: 4px;
   --s-2: 8px;
@@ -141,7 +143,7 @@ summary:focus-visible, .leaflet-bar a:focus-visible {
 .btn-danger { background: var(--bg); border-color: var(--danger); color: var(--danger); }
 .btn-text { border-color: transparent; background: transparent; color: var(--primary); font-weight: 600; padding-inline: var(--s-3); }
 .btn-text:hover { background: var(--primary-soft); }
-.btn-small { min-height: 40px; padding: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
+.btn-small { min-height: 44px; padding: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
 .btn-icon { padding: 0; width: 44px; font-size: 20px; border: none; background: transparent; }
 .btn[disabled] { opacity: .6; cursor: progress; }
 .btn[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); font-weight: 600; }
@@ -205,12 +207,12 @@ body.sheet-open .nav-tools { display: none; }
 }
 .nav-recenter.show { display: block; }
 /* 朝前／北 按鈕 */
-#bnorth { display: none; flex-direction: column; padding: 0 0 10px; color: var(--ink); }
+#bnorth { display: none; flex-direction: column; padding: 0 0 14px; color: var(--ink); }
 #bnorth.show { display: flex; }
 #bnorth .ndl { display: inline-block; transition: transform .5s ease-out; line-height: 1; }
 #bnorth .ndl b { display: block; width: 0; height: 0; margin: 0 auto; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 13px solid var(--needle-n); }
 #bnorth .ndl i { display: block; width: 0; height: 0; margin: 0 auto; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 13px solid var(--needle-s); }
-#bnorth small { position: absolute; left: 0; right: 0; bottom: 3px; font-size: 10px; font-weight: 700; line-height: 1; text-align: center; color: var(--ink); }
+#bnorth small { position: absolute; left: 0; right: 0; bottom: 3px; font-size: var(--fs-xs); font-weight: 700; line-height: 1; text-align: center; color: var(--ink); }
 #bnorth.head { background: var(--primary-soft); }
 #bnorth.head small { color: var(--primary-dark); }
 
@@ -350,7 +352,6 @@ fieldset.layers { margin-top: var(--s-2); padding-bottom: var(--s-3); border-bot
 fieldset.layers .chip-wide { display: inline-flex; margin: var(--s-2) 0 0; }
 #poi-status { margin: var(--s-2) 0 0; }
 #poi-status:empty { display: none; }
-#poi-status.err { color: var(--warn-ink); background: var(--warn-surface); border: 1px solid var(--warn-line); padding: var(--s-2) var(--s-3); border-radius: var(--r-md); }
 /* 台三線開關：小段虛線，與地圖上的虛線同色 */
 .chip-alt3 > span::before {
   content: ""; display: inline-block; width: 18px; height: 0; margin-right: var(--s-2); vertical-align: .3em;
@@ -373,7 +374,20 @@ fieldset.layers .chip-wide { display: inline-flex; margin: var(--s-2) 0 0; }
 .error:empty { display: none; }
 #fuel-status { margin: var(--s-2) 0 0; }
 #fuel-status:empty { display: none; }
-#fuel-status.err { color: var(--warn-ink); background: var(--warn-surface); border: 1px solid var(--warn-line); padding: var(--s-2) var(--s-3); border-radius: var(--r-md); }
+
+/* ===== 警告：只有兩種（v15 收斂） =====
+ * .warn-side：次要提示（載入失敗、未查證／未確認、需繞路）＝只有左側琥珀色塊，不鋪底色
+ * .warn-block：真正要注意（每日注意事項、最長沒油段 ≥ 60 km、當天公休）＝整塊淡黃底＋琥珀細框 */
+.warn-side, #poi-status.err, #fuel-status.err {
+  border-left: 4px solid var(--warn-line);
+  padding: var(--s-1) 0 var(--s-1) var(--s-3);
+  background: none; color: var(--ink);
+}
+.warn-block, .dc-warn, .dc-fuel.warn {
+  padding: var(--s-3) var(--s-4);
+  background: var(--warn-surface); color: var(--ink);
+  border: 1px solid var(--warn-line); border-radius: var(--r-md);
+}
 #filter-count { font-size: var(--fs-sm); margin: var(--s-4) 0 0; }
 
 /* 資料面板：備份狀態為兩欄說明清單 */
@@ -429,22 +443,27 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 /* ===== 每日卡片 ===== */
 #r-dayview .day-card { margin-top: var(--s-2); }
 .day-card { padding: var(--s-3) 0 var(--s-1); }
-.dc-date { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); line-height: 1.3; }
-.dc-od { margin: 2px 0 0; font-size: var(--fs-xl); font-weight: 700; line-height: 1.3; overflow-wrap: break-word; min-width: 0; }
-.dc-stats { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin: var(--s-2) 0 0; }
-.dc-stat { font-size: var(--fs-2xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.dc-stat small { font-size: var(--fs-sm); font-weight: 400; margin-left: 2px; color: var(--ink-2); }
-.dc-label { font-size: var(--fs-sm); color: var(--ink-2); margin-right: var(--s-1); }
-.dc-warn {
-  margin: var(--s-3) 0; padding: var(--s-3) var(--s-4);
-  background: var(--warn-surface); color: var(--ink);
-  border: 1px solid var(--warn-line); border-radius: var(--r-md);
-  font-size: var(--fs-sm);
+/* 日期列：前面一段該天路線色（與地圖的線同色、同為白外框圓頭線） */
+.dc-date { display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); line-height: 1.3; }
+.dc-line {
+  flex: none; width: 28px; height: 6px; border-radius: var(--r-pill);
+  box-shadow: 0 0 0 2px var(--route-casing), 0 0 0 3px var(--line-strong);
 }
+.dc-od { margin: var(--s-1) 0 0; font-size: var(--fs-xl); font-weight: 700; line-height: 1.3; overflow-wrap: break-word; min-width: 0; }
+/* 數字大字；標籤與單位淡一點、細一點 */
+.dc-stats { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); margin: var(--s-3) 0 0; }
+.dc-stat { display: flex; flex-direction: column; gap: 2px; }
+.dc-k { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); line-height: 1.2; }
+.dc-v { font-size: var(--fs-3xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.01em; }
+.dc-v small { font-size: var(--fs-sm); font-weight: 400; margin-left: 3px; color: var(--ink-2); letter-spacing: 0; }
+.dc-label { font-size: var(--fs-xs); color: var(--ink-2); margin-right: var(--s-1); }
+.day-card .shields { gap: var(--s-2) var(--s-3); margin: var(--s-5) 0 var(--s-4); }
+/* 底色與框線見上方 .warn-block */
+.dc-warn { margin: var(--s-4) 0 var(--s-3); font-size: var(--fs-sm); }
 .dc-warn h4 { margin: 0 0 var(--s-1); font-size: var(--fs-sm); font-weight: 700; color: var(--warn-ink); }
 .dc-warn ul { margin: 0; padding-left: 1.2em; }
 .dc-warn li { margin: var(--s-1) 0; line-height: 1.6; word-break: break-word; }
-/* 加油站區塊：摘要＋開關；最長沒油段 ≥ 60 km 時改用 .dc-warn 的黃色配色 */
+/* 加油站區塊：摘要＋開關；最長沒油段 ≥ 60 km 時改用 .warn-block 的黃色配色 */
 .dc-fuel {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3);
   margin: var(--s-3) 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--line);
@@ -455,11 +474,6 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 }
 .dc-fuel-toggle { flex: 0 0 auto; min-height: 44px; font-size: var(--fs-sm); }
 .dc-fuel-toggle[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); font-weight: 600; }
-.dc-fuel.warn {
-  padding: var(--s-3) var(--s-4);
-  background: var(--warn-surface); color: var(--ink);
-  border: 1px solid var(--warn-line); border-radius: var(--r-md);
-}
 .dc-fuel.warn .dc-fuel-sum { font-weight: 600; color: var(--warn-ink); }
 @media (max-width: 420px) {
   .dc-fuel-toggle { flex: 1 1 100%; }
@@ -487,7 +501,9 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
   display: inline-block; padding: 1px var(--s-2); border: 1px solid var(--tag-line); border-radius: var(--r-sm);
   font-size: var(--fs-xs); line-height: 1.5; color: var(--ink-2); background: var(--bg);
 }
+/* 標籤也照兩種警告：當天公休＝黃底；需繞路、未查證／未確認、可信度低＝左側色塊 */
 .pk-tag.warn { border-color: var(--warn-line); background: var(--warn-surface); color: var(--warn-ink); font-weight: 600; }
+.pk-tag.side { border-left: 4px solid var(--warn-line); color: var(--ink); }
 .pk-closed .pk-name { color: var(--ink-2); }
 .pk-more summary {
   display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding-inline: var(--s-2);
@@ -501,7 +517,14 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 .dc-more { margin: var(--s-2) 0 0; border-top: 1px solid var(--line); }
 .dc-more p { margin: var(--s-1) 0 var(--s-2); font-size: var(--fs-sm); white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
 .btn-next { min-height: 48px; font-size: var(--fs-md); }
-.day-card .btn-next { width: 100%; margin: var(--s-3) 0 var(--s-2); }
+/* 「導航到下一站」：卡片最後一個元素，sticky 貼在面板底部，拇指按得到。
+   bottom 取負的面板內距、自己補回同樣的下內距：不論瀏覽器 sticky 是否扣掉捲動容器內距，按鈕都貼齊面板底且下方不露出捲動中的內容 */
+.dc-navbar {
+  position: sticky; bottom: calc(-1 * var(--s-4)); z-index: 2;
+  margin: var(--s-3) calc(-1 * var(--s-4)) 0; padding: var(--s-2) var(--s-4) var(--s-4);
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.day-card .btn-next { width: 100%; min-height: 52px; font-size: var(--fs-lg); }
 
 /* 12/14 卡片：浪漫台三線替代（上方細線分隔，不另框成卡片） */
 .dc-alt { margin: var(--s-2) 0; padding: var(--s-3) 0 var(--s-1); border-top: 1px solid var(--line); }
@@ -580,11 +603,11 @@ body.picking #map { cursor: crosshair; }
   opacity: 0; pointer-events: none; transition: opacity var(--dur-short) ease-out;
 }
 .toast.show { opacity: 1; }
-/* 錯誤：左側琥珀小方塊，文字可到兩行 */
-.toast.err { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; padding-left: calc(var(--s-4) + 14px); }
+/* 錯誤：左側琥珀色塊（同 .warn-side），文字可到兩行 */
+.toast.err { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; padding-left: calc(var(--s-4) + 4px); }
 .toast.err::before {
-  content: ""; position: absolute; left: var(--s-3); top: 50%; width: 8px; height: 8px; margin-top: -4px;
-  background: var(--warn-line); border-radius: 2px;
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+  background: var(--warn-line);
 }
 @media (min-width: 768px) {
   .toast { left: var(--s-3); right: 76px; max-width: 520px; }
@@ -592,6 +615,8 @@ body.picking #map { cursor: crosshair; }
 }
 
 /* ===== 地圖標記 ===== */
+/* v15：標記外框（Leaflet 的 iconSize）一律 44px 當觸控範圍，看得到的圖形置中、大小不變 */
+.pin, .cluster, .rnode:not(.rnode-shift), .fuel, .fuel-cluster, .poi-cluster { display: flex; align-items: center; justify-content: center; }
 .pin span {
   display: flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 50%;
@@ -630,14 +655,14 @@ body.picking #map { cursor: crosshair; }
 .rnode.d6 span { background: var(--day-6); }
 .rnode.d7 span { background: var(--day-7); }
 .rnode.d8 span { background: var(--day-8); }
-.swatch.d1 { background: var(--day-1); }
-.swatch.d2 { background: var(--day-2); }
-.swatch.d3 { background: var(--day-3); }
-.swatch.d4 { background: var(--day-4); }
-.swatch.d5 { background: var(--day-5); }
-.swatch.d6 { background: var(--day-6); }
-.swatch.d7 { background: var(--day-7); }
-.swatch.d8 { background: var(--day-8); }
+.swatch.d1, .dc-line.d1 { background: var(--day-1); }
+.swatch.d2, .dc-line.d2 { background: var(--day-2); }
+.swatch.d3, .dc-line.d3 { background: var(--day-3); }
+.swatch.d4, .dc-line.d4 { background: var(--day-4); }
+.swatch.d5, .dc-line.d5 { background: var(--day-5); }
+.swatch.d6, .dc-line.d6 { background: var(--day-6); }
+.swatch.d7, .dc-line.d7 { background: var(--day-7); }
+.swatch.d8, .dc-line.d8 { background: var(--day-8); }
 
 /* 加油站：小的「油」字圓角方形印章（與景食宿的圓形區隔） */
 .fuel span {
@@ -649,9 +674,9 @@ body.picking #map { cursor: crosshair; }
 }
 .fuel-cluster span {
   display: flex; align-items: center; justify-content: center; gap: 2px;
-  width: 40px; height: 28px; border-radius: var(--r-sm);
+  min-width: 40px; height: 28px; padding: 0 var(--s-1); border-radius: var(--r-sm);
   background: var(--c-fuel); color: var(--on-primary); border: 2px solid var(--bg);
-  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums;
   box-shadow: var(--shadow-pin);
 }
 
@@ -681,30 +706,53 @@ body.picking #map { cursor: crosshair; }
 /* ===== 彈出視窗 ===== */
 .leaflet-popup-content-wrapper { border-radius: var(--r-md); box-shadow: var(--shadow-float); }
 .leaflet-popup-content { margin: var(--s-3) var(--s-4); font-size: var(--fs-sm); line-height: 1.5; }
-.popup h3 { margin: 0 0 var(--s-1); font-size: var(--fs-lg); }
+/* 順序（v15）：分類小字 → 標題 → 一行摘要 → 營業時間（醒目一列）→ 其他資訊 → 來源 → 文字連結 → 整列寬「導航」 */
+.popup h3 { margin: 0 0 var(--s-1); font-size: var(--fs-lg); padding-right: 28px; /* 讓出右上角關閉鈕 */ overflow-wrap: break-word; min-width: 0; }
 .popup p { margin: var(--s-1) 0; }
-.popup .tag { color: var(--ink-2); font-size: var(--fs-xs); display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.popup .tag { color: var(--ink-2); font-size: var(--fs-xs); display: flex; flex-wrap: wrap; gap: 0 var(--s-3); margin: 0 0 2px; padding-right: 28px; }
 .popup .stars { color: var(--star); font-size: var(--fs-lg); }
 .popup .note { white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
 .popup .photos { margin: var(--s-1) 0; padding-left: 1.2em; }
-.popup .photos a { display: inline-block; min-height: 32px; line-height: 32px; }
-.popup .src { margin-top: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px; line-height: 1.4; }
-.popup dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--s-3); margin: var(--s-1) 0; }
+.popup .photos a { display: inline-flex; align-items: center; min-height: 44px; }
+.popup .pop-sum { font-size: var(--fs-md); line-height: 1.5; color: var(--ink); margin: var(--s-1) 0 var(--s-2); }
+/* 營業時間：騎車要看的資訊，16px 粗體；當天公休＝.warn-block，未查證／未確認＝.warn-side */
+.pop-hours { margin: var(--s-2) 0; }
+.pop-hours p { margin: 0; }
+.pop-hours-k { font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.3; }
+.pop-hours-v { font-size: var(--fs-md); font-weight: 700; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.pop-hours .pop-hours-src { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
+.pop-hours .pop-closed { margin-top: var(--s-1); font-size: var(--fs-md); font-weight: 700; color: var(--warn-ink); }
+.popup .pop-hours.warn-block { padding: var(--s-2) var(--s-3); }
+.popup .src { margin-top: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.45; }
+.popup .src.src-check { margin-top: 0; padding-top: 0; border-top: none; }
+.popup dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--s-3); margin: var(--s-2) 0; }
 .popup dt { color: var(--ink-2); }
-.popup dd { margin: 0; }
-.popup .why { font-size: var(--fs-md); line-height: 1.5; color: var(--ink); margin: var(--s-2) 0; }
+.popup dd { margin: 0; overflow-wrap: anywhere; }
 .popup .badges { margin: var(--s-2) 0; }
-.popup .links { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
-.popup .links .btn { flex: 1 1 auto; }
-.leaflet-container .popup .links a.btn { color: var(--ink); }
 .popup .src a { overflow-wrap: anywhere; }
-.nav-block { margin-top: var(--s-2); }
-.nav-row { display: flex; gap: var(--s-2); }
-.btn-nav { flex: 1; }
+/* Google 地圖：降為文字連結，但點擊高度仍 44px */
+.popup .pop-links { margin: var(--s-1) 0 0; }
+.leaflet-container a.text-link, .text-link {
+  display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--primary-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
+/* 導航區塊：交通方式＋提示在上，整列寬主按鈕在最底 */
+.nav-block { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-2); }
+.nav-block p { margin: 0; }
+.nav-row { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-xs); color: var(--ink-2); }
+.nav-row .nav-select { flex: 1; min-width: 0; }
+.btn-nav { width: 100%; min-height: 48px; }
 .leaflet-container a.btn-primary { color: var(--on-primary); }
 .leaflet-container .btn { font-size: var(--fs-sm); }
+.leaflet-container .btn-nav { font-size: var(--fs-md); }
 .nav-select { padding: var(--s-1) var(--s-2); font-size: var(--fs-sm); }
-.leaflet-popup-close-button { width: 36px !important; height: 36px !important; font-size: 24px !important; line-height: 36px !important; }
+.leaflet-popup-close-button { width: 44px !important; height: 44px !important; font-size: 24px !important; line-height: 44px !important; }
+/* 窄螢幕 popup 放不下時（app.js popupopen 設 maxHeight → Leaflet 加 .leaflet-popup-scrolled）：內容自己捲、不帶動地圖，捲到底才看得到「導航」 */
+.leaflet-popup-scrolled {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  border: none; /* 蓋掉 Leaflet 預設上下框線 */
+}
 
 /* ===== 減少動態：所有動畫與轉場退回靜態 ===== */
 @media (prefers-reduced-motion: reduce) {

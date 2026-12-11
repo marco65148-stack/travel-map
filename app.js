@@ -426,7 +426,11 @@
     });
     sel.addEventListener('change', function () { setMode(sel.value); refresh(); });
     refresh();
-    return el('div', { className: 'nav-block' }, [el('div', { className: 'nav-row' }, [link, sel]), hint]);
+    // v15：交通方式與提示在上，整列寬的「導航」放最底（網址與邏輯不變）
+    return el('div', { className: 'nav-block' }, [
+      el('label', { className: 'nav-row' }, [el('span', { className: 'nav-k', text: '交通方式' }), sel]),
+      hint, link
+    ]);
   }
 
   // ===== 地圖 =====
@@ -452,7 +456,7 @@
     return L.divIcon({
       className: 'pin pin-' + cat + (mine ? ' pin-mine' : ''),
       html: '<span>' + CATEGORIES[cat].icon + '</span>', // 固定字元，非使用者輸入
-      iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -18]
+      iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -18] // 外框 44px 為觸控範圍，看得到的圓仍 40px
     });
   }
 
@@ -1289,7 +1293,7 @@
     return L.divIcon({
       className: 'rnode ' + dayClass(dayIdx),
       html: '<span>' + label + '</span>',
-      iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -16]
+      iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -16] // 觸控範圍 44px，看得到的圓 36px
     });
   }
 
@@ -1542,16 +1546,27 @@
   // 選定某一天時的大字卡片
   function dayCard(d, i, lines) {
     var card = el('article', { className: 'day-card', 'aria-label': '第 ' + (i + 1) + ' 天行程' });
-    card.appendChild(el('p', { className: 'dc-date', text: (d.date ? fmtMonthDay(d.date) : '第 ' + (i + 1) + ' 天') + (i === todayIdx ? '（今天）' : '') }));
+    // 日期列前加一段該天路線色的線段（與地圖上的線同色：--day-N）
+    card.appendChild(el('p', { className: 'dc-date' }, [
+      el('span', { className: 'dc-line ' + dayClass(i), 'aria-hidden': 'true' }),
+      (d.date ? fmtMonthDay(d.date) : '第 ' + (i + 1) + ' 天') + (i === todayIdx ? '（今天）' : '')
+    ]));
     // 終點簡稱優先用住宿點（多為城市區域名），沒有住宿再用終點
     card.appendChild(el('p', { className: 'dc-od', text: shortPlace(d.start.name) + ' → ' + shortPlace((d.lodging || d.end).name) }));
     var km = d.distanceKm !== null ? d.distanceKm : dayInfo(d).total / 1000;
+    // 數字大字；標籤與單位淡一點
+    function stat(label, aria, parts) {
+      return el('span', { className: 'dc-stat', role: 'group', 'aria-label': aria }, [
+        el('span', { className: 'dc-k', text: label, 'aria-hidden': 'true' }),
+        el('span', { className: 'dc-v', 'aria-hidden': 'true' }, parts)
+      ]);
+    }
     var stats = el('div', { className: 'dc-stats' }, [
-      el('span', { className: 'dc-stat', 'aria-label': '里程約 ' + Math.round(km) + ' 公里' }, [String(Math.round(km)), el('small', { text: 'km' })])
+      stat('里程', '里程約 ' + Math.round(km) + ' 公里', [String(Math.round(km)), el('small', { text: 'km' })])
     ]);
     if (d.rideMinutes !== null) {
       var m = Math.round(d.rideMinutes);
-      stats.appendChild(el('span', { className: 'dc-stat', 'aria-label': '騎乘約 ' + Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分' }, [
+      stats.appendChild(stat('騎乘', '騎乘約 ' + Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分', [
         String(Math.floor(m / 60)), el('small', { text: 'h' }), ' ' + (m % 60), el('small', { text: 'm' })
       ]));
     }
@@ -1568,13 +1583,16 @@
       parts.warn.forEach(function (s) { ul.appendChild(textWithRoads('li', null, s)); }); // 路號為粗體純文字
       card.appendChild(el('section', { className: 'dc-warn', 'aria-label': '注意事項' }, [el('h4', { text: '注意' }), ul]));
     }
-    card.appendChild(el('a', { className: 'btn btn-primary btn-next', target: '_blank', rel: 'noopener', text: '導航到下一站' }));
     if (d.date) card.appendChild(picksBlock(d));
     if (currentRoute && currentRoute.isDefault && d.date === ALT3_DATE) card.appendChild(alt3Block());
     var more = el('details', { className: 'dc-more' }, [el('summary', { text: '更多' })]);
     lines.forEach(function (t) { more.appendChild(el('p', { text: t })); });
     parts.rest.forEach(function (s) { more.appendChild(textWithRoads('p', null, s)); });
     card.appendChild(more);
+    // v15：「導航到下一站」放卡片最後，以 sticky 貼在面板底部，捲到哪都按得到（href 仍由 setNextLinks 設定）
+    card.appendChild(el('div', { className: 'dc-navbar' }, [
+      el('a', { className: 'btn btn-primary btn-next', target: '_blank', rel: 'noopener', text: '導航到下一站' })
+    ]));
     return card;
   }
 
@@ -1710,7 +1728,8 @@
   var FUEL_GAP_COLOR = cssVar('--danger', '#c62828');
 
   function fuelIcon() {
-    return L.divIcon({ className: 'fuel', html: '<span>油</span>', iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12] });
+    // 觸控範圍 44px，看得到的方章 24px
+    return L.divIcon({ className: 'fuel', html: '<span>油</span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -12] });
   }
   function fuelStr(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
 
@@ -1732,6 +1751,7 @@
             name: fuelStr(s.name, 100) || '加油站', brand: fuelStr(s.brand, 60), hours: fuelStr(s.hours, 120),
             day: validDate(s.day) ? s.day : '', off: isFiniteNum(s.off) && s.off >= 0 ? s.off : null,
             km: isFiniteNum(s.km) && s.km >= 0 ? s.km : null, hoursSrc: fuelStr(s.hoursSrc, 60),
+            hoursUrl: poiUrl(s.hoursUrl), checkedAt: validDate(s.checkedAt) ? s.checkedAt : '',
             lat: s.lat, lng: s.lng
           };
         });
@@ -1746,24 +1766,51 @@
     return fuel.loading;
   }
 
+  // ===== popup 共用（v15）：標題、一行摘要、營業時間醒目一列、最底整列寬導航 =====
+  // 營業時間區塊：kind = 'closed'（當天公休，整塊黃底）／'side'（未確認、查不到，左側色塊）／''（一般）
+  function hoursUnconfirmed(h) { return typeof h === 'string' && h.indexOf('營業時間未確認') === 0; }
+  function popHours(value, kind, extra) {
+    var box = el('div', { className: 'pop-hours' + (kind === 'closed' ? ' warn-block' : kind === 'side' ? ' warn-side' : '') }, [
+      el('p', { className: 'pop-hours-k', text: '營業時間' }),
+      el('p', { className: 'pop-hours-v', text: value })
+    ]);
+    (extra || []).forEach(function (n) { if (n) box.appendChild(n); });
+    return box;
+  }
+  // 「標籤：網域」可點連結（網址須已過 poiUrl）；沒有網址就只回傳 null
+  function hostLink(u) {
+    var host = u && urlHost(u);
+    return host ? el('a', { href: u, target: '_blank', rel: 'noopener noreferrer nofollow', text: host }) : null;
+  }
+
   function fuelPopup(s) {
-    var box = el('div', { className: 'popup' });
+    var box = el('div', { className: 'popup popup-fuel' });
+    box.appendChild(el('p', { className: 'tag' }, [
+      el('span', { text: '加油站' }),
+      s.brand && s.brand !== s.name ? el('span', { text: s.brand }) : null,
+      s.day ? el('span', { text: fmtMonthDay(s.day) }) : null
+    ]));
     box.appendChild(el('h3', { text: s.name }));
-    var dl = el('dl');
-    if (s.brand && s.brand !== s.name) { dl.appendChild(el('dt', { text: '品牌' })); dl.appendChild(el('dd', { text: s.brand })); }
-    dl.appendChild(el('dt', { text: '營業' }));
-    dl.appendChild(el('dd', { text: s.hours
-      ? (s.hours === '24/7' ? '24 小時' : s.hours) + '（來源：' + (s.hoursSrc || 'OpenStreetMap') + '）'
-      : '查不到（OpenStreetMap 沒登載，請以現場為準）' }));
-    if (s.km !== null) { dl.appendChild(el('dt', { text: '路線位置' })); dl.appendChild(el('dd', { text: '當天約第 ' + Math.round(s.km) + ' km' })); }
-    if (s.off !== null) { dl.appendChild(el('dt', { text: '離路線' })); dl.appendChild(el('dd', { text: '約 ' + Math.round(s.off) + ' m' })); }
-    if (s.day) { dl.appendChild(el('dt', { text: '行程' })); dl.appendChild(el('dd', { text: fmtMonthDay(s.day) })); }
-    box.appendChild(dl);
-    box.appendChild(el('a', {
+    var sum = [];
+    if (s.km !== null) sum.push('當天約第 ' + Math.round(s.km) + ' km');
+    if (s.off !== null) sum.push('離路線約 ' + Math.round(s.off) + ' m');
+    if (sum.length) box.appendChild(el('p', { className: 'pop-sum', text: sum.join('，') }));
+    // 營業時間：原文照登；來源有官網網址時做成可點連結（顯示網域），另列查核日期
+    var srcLine = null;
+    if (s.hours || s.hoursUrl) {
+      srcLine = el('p', { className: 'pop-hours-src' }, ['來源：' + (s.hoursSrc || 'OpenStreetMap')]);
+      var link = hostLink(s.hoursUrl);
+      if (link) srcLine.append('（', link, '）');
+    }
+    var chk = s.checkedAt ? el('p', { className: 'pop-hours-src', text: '查核：' + s.checkedAt }) : null;
+    box.appendChild(s.hours
+      ? popHours(s.hours === '24/7' ? '24 小時' : s.hours, hoursUnconfirmed(s.hours) ? 'side' : '', [srcLine, chk])
+      : popHours('查不到（OpenStreetMap 沒登載，請以現場為準）', 'side', [srcLine, chk]));
+    box.appendChild(el('p', { className: 'src', text: '資料：OpenStreetMap 貢獻者（ODbL），只收離路線 1 km 內；營業時間以現場為準。' + (fuel.generated ? '（' + fuel.generated + ' 抓取）' : '') }));
+    box.appendChild(el('div', { className: 'nav-block' }, [el('a', {
       className: 'btn btn-primary btn-nav', target: '_blank', rel: 'noopener noreferrer', text: '導航（機車）',
       href: nextStopUrl(s), 'aria-label': '用 Google 地圖導航到 ' + s.name + '（機車）'
-    }));
-    box.appendChild(el('p', { className: 'src', text: '資料：OpenStreetMap 貢獻者（ODbL），只收離路線 1 km 內；營業時間以現場為準。' + (fuel.generated ? '（' + fuel.generated + ' 抓取）' : '') }));
+    })]));
     return box;
   }
 
@@ -1787,7 +1834,7 @@
       fuel.layer = L.markerClusterGroup({
         showCoverageOnHover: false, maxClusterRadius: 45, disableClusteringAtZoom: FUEL_MIN_CLUSTER_OFF, chunkedLoading: true,
         iconCreateFunction: function (c) {
-          return L.divIcon({ className: 'fuel-cluster', html: '<span>油 ' + Number(c.getChildCount()) + '</span>', iconSize: [40, 28] });
+          return L.divIcon({ className: 'fuel-cluster', html: '<span>油 ' + Number(c.getChildCount()) + '</span>', iconSize: [44, 44] });
         }
       });
     }
@@ -1966,7 +2013,9 @@
         closedOnDay: p.closedOnDay === true, detour: p.detour === true,
         why: fuelStr(p.why, 200), source: poiUrl(p.source), gmaps: fuelStr(p.gmaps, 500),
         confidence: ['高', '中', '低'].indexOf(p.confidence) >= 0 ? p.confidence : '',
-        offKm: isFiniteNum(p.routeKm) && p.routeKm >= 0 ? p.routeKm : null
+        offKm: isFiniteNum(p.routeKm) && p.routeKm >= 0 ? p.routeKm : null,
+        // 2026-12-11 查核紀錄：日期、來源網址（同樣過 poiUrl）、說明
+        checkedAt: validDate(p.checkedAt) ? p.checkedAt : '', checkSrc: poiUrl(p.checkSrc), checkNote: fuelStr(p.checkNote, 150)
       };
     });
   }
@@ -2003,14 +2052,16 @@
     return d._poiKm[p.id];
   }
 
-  // 狀態標籤（文字，不用色點）；popup 已在清單列出營業時間，long 時不重複「未查證」
+  // 狀態標籤（文字，不用色點）；popup 已有醒目的營業時間列，long 時不重複「未查證／未確認」、也不重複「當天公休」。
+  // 樣式：真正要注意（當天公休）＝黃底；次要提示（需繞路、未查證）＝左側色塊
   function poiTags(p, long) {
     var out = [];
-    function tag(text, warn) { out.push(el('span', { className: 'pk-tag' + (warn ? ' warn' : ''), text: text })); }
-    if (p.closedOnDay) tag('當天公休', true);
-    if (p.detour) tag('需繞路' + (p.offKm !== null ? '，離路線 ' + fmtOffKm(p.offKm) : ''), true);
-    if (!long && hoursUnknown(p)) tag('營業時間未查證');
-    if (p.confidence === '低') tag('可信度低，出發前再確認');
+    function tag(text, kind) { out.push(el('span', { className: 'pk-tag' + (kind ? ' ' + kind : ''), text: text })); }
+    if (p.closedOnDay && !long) tag('當天公休', 'warn');
+    if (p.detour) tag('需繞路' + (p.offKm !== null ? '，離路線 ' + fmtOffKm(p.offKm) : ''), 'side');
+    if (!long && hoursUnknown(p)) tag('營業時間未查證', 'side');
+    else if (!long && hoursUnconfirmed(p.hours)) tag('營業時間未確認', 'side');
+    if (p.confidence === '低') tag('可信度低，出發前再確認', 'side');
     return out;
   }
 
@@ -2032,33 +2083,32 @@
   }
   function poiIcon(p) {
     var cls = 'poi poi-' + p.cat + (p.detour ? ' poi-detour' : '') + (p.closedOnDay ? ' poi-closed' : '');
-    return L.divIcon({ className: cls, html: el('span', null, [poiGlyph(p.cat)]), iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -14] });
+    return L.divIcon({ className: cls, html: el('span', null, [poiGlyph(p.cat)]), iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -14] });
   }
 
   function poiPopup(p) {
     var box = el('div', { className: 'popup popup-poi' });
-    box.appendChild(el('h3', { text: p.name }));
     box.appendChild(el('p', { className: 'tag' }, [
       el('span', { text: '順路' + POI_CATS[p.cat] }),
       p.town ? el('span', { text: p.town }) : null,
       el('span', { text: fmtMonthDay(p.date) })
     ]));
-    if (p.why) box.appendChild(el('p', { className: 'why', text: p.why }));
+    box.appendChild(el('h3', { text: p.name }));
+    if (p.why) box.appendChild(el('p', { className: 'pop-sum', text: p.why }));
+    // 營業時間單獨一列：當天公休＝整塊黃底；未查證、未確認＝左側色塊。「營業時間未確認…」照原文顯示
+    var closedLine = p.closedOnDay ? el('p', { className: 'pop-closed', text: '當天公休' + (p.closed ? '（' + p.closed + '）' : '') }) : null;
+    var hoursKind = p.closedOnDay ? 'closed' : (hoursUnknown(p) || hoursUnconfirmed(p.hours)) ? 'side' : '';
+    box.appendChild(popHours(hoursUnknown(p) ? '未查證（找不到官方來源，請以現場為準）' : p.hours, hoursKind, [closedLine]));
     var tags = poiTags(p, true);
     if (tags.length) box.appendChild(el('p', { className: 'badges' }, tags));
     var dl = el('dl');
     function row(k, v) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: v })); }
-    row('營業', hoursUnknown(p) ? '未查證（找不到官方來源，請以現場為準）' : p.hours);
-    if (p.closed) row('公休', p.closed);
+    if (p.closed && !p.closedOnDay) row('公休', p.closed);
     if (p.address) row('地址', p.address);
     var km = poiDayKm(p);
     if (km !== null) row('路線位置', '當天約第 ' + Math.round(km) + ' km');
     if (p.offKm !== null) row('離路線', '約 ' + fmtOffKm(p.offKm));
-    box.appendChild(dl);
-    box.appendChild(navBlock(p.lat, p.lng));
-    box.appendChild(el('div', { className: 'links' }, [
-      el('a', { className: 'btn', href: gmapsUrl(p), target: '_blank', rel: 'noopener noreferrer', text: '在 Google 地圖查看' })
-    ]));
+    if (dl.childNodes.length) box.appendChild(dl);
     var src = el('p', { className: 'src' });
     function srcLink(label, u) {
       var host = u && urlHost(u);
@@ -2071,6 +2121,20 @@
     srcLink('營業時間：', p.hoursSrc);
     src.appendChild(document.createTextNode((src.childNodes.length ? '。' : '') + '參考用，不影響路線' + (poi.generated ? '（' + poi.generated + ' 整理）' : '') + '。'));
     box.appendChild(src);
+    // 查核紀錄：「查核 2026-12-11：說明（來源連結）」；來源網址已過 poiUrl
+    if (p.checkedAt || p.checkNote) {
+      var chk = el('p', { className: 'src src-check' }, [
+        '查核' + (p.checkedAt ? ' ' + p.checkedAt : '') + (p.checkNote ? '：' + p.checkNote : '')
+      ]);
+      var cl = hostLink(p.checkSrc);
+      if (cl) chk.append('（', cl, '）');
+      box.appendChild(chk);
+    }
+    // Google 地圖降為文字連結；整列寬「導航」放最底
+    box.appendChild(el('p', { className: 'pop-links' }, [
+      el('a', { className: 'text-link', href: gmapsUrl(p), target: '_blank', rel: 'noopener noreferrer', text: '在 Google 地圖查看' })
+    ]));
+    box.appendChild(navBlock(p.lat, p.lng));
     return box;
   }
 
@@ -2104,7 +2168,7 @@
       poi.layer = L.markerClusterGroup({
         showCoverageOnHover: false, maxClusterRadius: 40, disableClusteringAtZoom: FUEL_MIN_CLUSTER_OFF,
         iconCreateFunction: function (c) {
-          return L.divIcon({ className: 'poi-cluster', html: el('span', { text: String(c.getChildCount()) }), iconSize: [36, 36] });
+          return L.divIcon({ className: 'poi-cluster', html: el('span', { text: String(c.getChildCount()) }), iconSize: [44, 44] });
         }
       });
     }
@@ -2159,9 +2223,69 @@
     if (m && poi.layer && map.hasLayer(poi.layer) && poi.layer.hasLayer(m)) {
       poi.layer.zoomToShowLayer(m, function () { m.openPopup(); });
     } else {
-      L.popup({ maxWidth: 300, minWidth: 220 }).setLatLng([p.lat, p.lng]).setContent(poiPopup(p)).openOn(map);
+      L.popup({ maxWidth: 300, minWidth: 220 })
+        .setLatLng([p.lat, p.lng]).setContent(poiPopup(p)).openOn(map);
     }
   }
+
+  // ===== 所有 popup（景點、美食、加油站、路線節點、我的紀錄、清單開的）共用：窄螢幕避開浮動元件 =====
+  // 開 popup 後才量（轉向、縮放鈕、進度列是否顯示、面板收合都算得到），設好邊距再重新排版＋平移：
+  //   上緣：右上角縮放鈕（+ −）、備份提醒列的下緣；
+  //   下緣：今日進度浮動列（「今天 … 導航」）、收合的面板標題列、底部分頁列的上緣。
+  // Leaflet 1.9.4 只有 autoPanPaddingTopLeft／BottomRight（沒有 TopRight），TopLeft 的 y 管整條上緣、BottomRight 的 y 管整條下緣。
+  // popup 太高放不下：設 maxHeight（Leaflet 會加 .leaflet-popup-scrolled，內容可捲動），整個 popup 不超過可用高度。
+  // 桌機（> 600px）：清回 Leaflet 預設（autoPanPadding [5, 5]、不限高），行為不變。
+  var POPUP_NARROW = '(max-width: 600px)';
+  function visibleRect(node) {
+    if (!node || node.hidden) return null;
+    var r = node.getBoundingClientRect();
+    return (r.width && r.height) ? r : null;
+  }
+  function popupSafeArea() {
+    var c = map.getContainer(), mr = c.getBoundingClientRect(), gap = 8;
+    var top = 5, bottom = 5;
+    [c.querySelector('.leaflet-control-zoom'), $('banner')].forEach(function (n) {
+      var r = visibleRect(n);
+      if (r && r.top < mr.top + mr.height / 2) top = Math.max(top, Math.round(r.bottom - mr.top) + gap);
+    });
+    function addBottom(n) {
+      var r = visibleRect(n);
+      if (r && r.bottom > mr.top + mr.height / 2) bottom = Math.max(bottom, Math.round(mr.bottom - r.top) + gap);
+    }
+    addBottom($('progress'));
+    addBottom(document.querySelector('.bottombar'));
+    // 面板：收合時只剩標題列，一定避開；展開時（佔大半畫面）只有避開後仍留得下 240px 才避開，否則 popup 會被擠到沒地方放
+    var sh = $('sheet'), sr = visibleRect(sh);
+    if (sr && sr.bottom > mr.top + mr.height / 2) {
+      var sb = Math.round(mr.bottom - sr.top) + gap;
+      if (sh.classList.contains('collapsed') || mr.height - top - Math.max(bottom, sb) >= 240) bottom = Math.max(bottom, sb);
+    }
+    return { top: top, bottom: bottom, avail: Math.round(mr.height) - top - bottom };
+  }
+  map.on('popupopen', function (e) {
+    var pp = e.popup, o = pp.options;
+    if (!window.matchMedia || !window.matchMedia(POPUP_NARROW).matches) {
+      if (!pp._hmNarrow) return;                    // 從沒在窄螢幕調過：完全不碰
+      pp._hmNarrow = false;                         // 曾在窄螢幕開過（之後轉橫／放寬）：清回預設
+      o.autoPanPaddingTopLeft = o.autoPanPaddingBottomRight = null;
+      o.maxHeight = null;
+      pp.update();
+      return;
+    }
+    var a = popupSafeArea(), box = pp.getElement();
+    var content = box && box.querySelector('.leaflet-popup-content');
+    // popup 外框、內距、下方尖角佔的高度（不含內容）；先清掉上次的限高再量
+    var extra = 60;
+    if (content) {
+      content.style.height = '';
+      extra = Math.max(0, box.offsetHeight - content.offsetHeight);
+    }
+    pp._hmNarrow = true;
+    o.autoPanPaddingTopLeft = L.point(5, a.top);
+    o.autoPanPaddingBottomRight = L.point(5, a.bottom);
+    o.maxHeight = Math.max(120, a.avail - extra - 4);
+    pp.update(); // 重新排版（套用 maxHeight）＋依新邊距重新平移（會停掉第一次的平移動畫）
+  });
 
   function pickRow(p) {
     var km = poiDayKm(p), tags = poiTags(p, false);
@@ -2176,7 +2300,7 @@
     return el('li', null, [btn]);
   }
 
-  // 每日卡片「順路推薦」：放在「導航到下一站」與台三線區塊之間；只更新這個區塊
+  // 每日卡片「順路推薦」：放在注意事項之後、台三線區塊之前（「導航到下一站」v15 起貼在卡片底部）；只更新這個區塊
   function picksBlock(d) {
     var box = el('section', { className: 'dc-picks', 'aria-label': '順路推薦（參考）' });
     box._day = d;
