@@ -62,6 +62,19 @@
   --c-lodging: #6a3fb0;
   --c-supply: #0a5a8c;
   --c-fuel: #3f4650;
+  /* v17 超商：品牌主色＋下緣條紋色（標記、popup 色點共用）；叢集與篩選 chip 用 --c-store */
+  --c-store: #0b5e7a;
+  --c-711: #00754a;   --c-711-2: #f27a1a;
+  --c-fm: #0068b7;    --c-fm-2: #3bb34a;
+  --c-ok: #d4202c;    --c-ok-2: #ffffff;
+  --c-hl: #a0277a;    --c-hl-2: #f6b3d8;
+  /* v17 補給警示：重要＝紅、注意＝橘（白字對比 ≥ 4.5） */
+  --alert-danger: var(--danger);
+  --alert-danger-bg: #fdeceb;
+  --alert-danger-line: #efb7b2;
+  --alert-warn: #a64b00;
+  --alert-warn-bg: #fff1e2;
+  --alert-warn-line: #f1c28e;
   /* 順路推薦：當天公休的標記外圈改灰；狀態標籤的細框 */
   --poi-ring-closed: #8a918c;
   --tag-line: var(--line-strong);
@@ -340,6 +353,11 @@ legend, .field > span { font-size: var(--fs-sm); font-weight: 600; margin-bottom
 .chip-lodging > span::before { background: var(--c-lodging); }
 .chip-supply > span::before { background: var(--c-supply); }
 .chip-fuel > span::before { background: var(--c-fuel); border-radius: 2px; }
+/* 超商開關：與地圖標記同形的小膠囊 */
+.chip-stores > span::before {
+  content: ""; display: inline-block; width: 16px; height: 10px; margin-right: var(--s-2);
+  border-radius: var(--r-pill); vertical-align: .05em; background: var(--c-store);
+}
 /* 順路推薦開關：圖例與地圖標記同形（白底圓＋類別色外圈；需繞路＝虛線外圈） */
 .chip-poi-spot > span::before, .chip-poi-food > span::before, .chip-detour > span::before {
   content: ""; display: inline-block; width: 12px; height: 12px; margin-right: var(--s-2);
@@ -372,13 +390,13 @@ fieldset.layers .chip-wide { display: inline-flex; margin: var(--s-2) 0 0; }
 .small { font-size: var(--fs-xs); line-height: 1.45; }
 .error { color: var(--danger); font-weight: 600; min-height: 1em; margin: var(--s-1) 0; }
 .error:empty { display: none; }
-#fuel-status { margin: var(--s-2) 0 0; }
-#fuel-status:empty { display: none; }
+#fuel-status, #stores-status { margin: var(--s-2) 0 0; }
+#fuel-status:empty, #stores-status:empty { display: none; }
 
 /* ===== 警告：只有兩種（v15 收斂） =====
  * .warn-side：次要提示（載入失敗、未查證／未確認、需繞路）＝只有左側琥珀色塊，不鋪底色
  * .warn-block：真正要注意（每日注意事項、最長沒油段 ≥ 60 km、當天公休）＝整塊淡黃底＋琥珀細框 */
-.warn-side, #poi-status.err, #fuel-status.err {
+.warn-side, #poi-status.err, #fuel-status.err, #stores-status.err {
   border-left: 4px solid var(--warn-line);
   padding: var(--s-1) 0 var(--s-1) var(--s-3);
   background: none; color: var(--ink);
@@ -477,6 +495,42 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 .dc-fuel.warn .dc-fuel-sum { font-weight: 600; color: var(--warn-ink); }
 @media (max-width: 420px) {
   .dc-fuel-toggle { flex: 1 1 100%; }
+}
+/* v17 加油站區塊內的空檔清單：一條一列，左邊小標、右邊「A → B 約 X km」 */
+.dc-fuel-gaps { flex: 1 1 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.dc-fuel-gaps li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2);
+  padding-left: var(--s-2); border-left: 3px solid var(--c-fuel);
+  font-size: var(--fs-sm); line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.dc-fuel-gaps li.gap-store { border-left-color: var(--c-store); }
+.dc-fuel-gaps .gap-k { flex: none; font-size: var(--fs-xs); color: var(--ink-2); }
+.dc-fuel-gaps .gap-v { min-width: 0; overflow-wrap: anywhere; }
+
+/* v17 補給警示卡：重要＝紅、注意＝橘；左側粗色條＋淡底，比黃色「注意」更醒目但不搶「導航到下一站」 */
+.dc-alerts { display: grid; gap: var(--s-3); margin: var(--s-4) 0 0; }
+.dc-alerts[hidden] { display: none; }
+.dc-alert {
+  --lv: var(--alert-warn); --lv-bg: var(--alert-warn-bg); --lv-line: var(--alert-warn-line);
+  padding: var(--s-3) var(--s-4); border-radius: var(--r-md);
+  background: var(--lv-bg); border: 1px solid var(--lv-line); border-left: 6px solid var(--lv);
+  color: var(--ink); min-width: 0;
+}
+.dc-alert-danger { --lv: var(--alert-danger); --lv-bg: var(--alert-danger-bg); --lv-line: var(--alert-danger-line); }
+.dc-alert-head { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font-size: var(--fs-md); font-weight: 700; line-height: 1.35; }
+.dc-alert-lvl {
+  flex: none; padding: 1px var(--s-2); border-radius: var(--r-pill);
+  background: var(--lv); color: #fff; font-size: var(--fs-xs); font-weight: 700; line-height: 1.5;
+}
+.dc-alert-title { min-width: 0; overflow-wrap: anywhere; }
+.dc-alert-gap { margin: var(--s-1) 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--lv); font-variant-numeric: tabular-nums; }
+.dc-alert ul { margin: var(--s-2) 0 0; padding-left: 1.2em; }
+.dc-alert li { margin: var(--s-1) 0; font-size: var(--fs-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.dc-alert li::marker { color: var(--lv); }
+.dc-alert-go { margin-top: var(--s-2); border-color: var(--lv); color: var(--lv); background: var(--bg); font-weight: 600; }
+@media (max-width: 420px) {
+  .dc-alert { padding: var(--s-3); }
+  .dc-alert-go { width: 100%; }
 }
 /* 順路推薦：上方細線分隔，不另框成卡片；每列整列可按 */
 .dc-picks { margin: var(--s-2) 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--line); }
@@ -664,13 +718,66 @@ body.picking #map { cursor: crosshair; }
 .swatch.d7, .dc-line.d7 { background: var(--day-7); }
 .swatch.d8, .dc-line.d8 { background: var(--day-8); }
 
-/* 加油站：小的「油」字圓角方形印章（與景食宿的圓形區隔） */
-.fuel span {
+/* 加油站：小的「油」字圓角方形印章（與景食宿的圓形、超商的品牌色膠囊區隔）；未確認＝虛線框 */
+.fuel .fuel-mark {
+  position: relative;
   display: flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; border-radius: var(--r-sm);
+  width: 26px; height: 26px; border-radius: var(--r-sm);
   background: var(--bg); color: var(--c-fuel); border: 2px solid var(--c-fuel);
-  font-size: var(--fs-xs); font-weight: 700; line-height: 1;
+  font-size: var(--fs-xs); font-weight: 800; line-height: 1;
+  box-shadow: inset 0 -3px 0 rgb(63 70 80 / .14), var(--shadow-pin);
+}
+.fuel-unverified .fuel-mark { border-style: dashed; }
+/* 24 小時徽章（加油站、超商共用）：標記右上角的小黑牌 */
+.mk-24 {
+  position: absolute; top: -8px; right: -10px;
+  padding: 0 3px; border-radius: 4px; border: 1px solid var(--bg);
+  background: var(--ink); color: #ffd54a;
+  font-size: 10px; font-weight: 800; line-height: 13px; font-variant-numeric: tabular-nums;
+}
+/* 超商：品牌色實心膠囊＋下緣品牌第二色條紋，白字品牌縮寫；觸控範圍同樣 44px */
+.store { display: flex; align-items: center; justify-content: center; }
+.st-711 { --st: var(--c-711); --st2: var(--c-711-2); }
+.st-fm { --st: var(--c-fm); --st2: var(--c-fm-2); }
+.st-ok { --st: var(--c-ok); --st2: var(--c-ok-2); }
+.st-hl { --st: var(--c-hl); --st2: var(--c-hl-2); }
+.st-other { --st: var(--c-store); --st2: var(--bg); }
+.store .store-mark {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 22px; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--st); color: #fff; border: 2px solid var(--bg); border-bottom: 4px solid var(--st2);
+  font-size: 12px; font-weight: 800; line-height: 1; letter-spacing: -.02em;
   box-shadow: var(--shadow-pin);
+}
+.store-unverified .store-mark { box-shadow: 0 0 0 1px var(--ink-2), var(--shadow-pin); opacity: .88; }
+.store-cluster { display: flex; align-items: center; justify-content: center; }
+.store-cluster span {
+  display: flex; align-items: center; justify-content: center;
+  min-width: 44px; height: 28px; padding: 0 var(--s-2); border-radius: var(--r-pill);
+  background: var(--c-store); color: #fff; border: 2px solid var(--bg);
+  font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+  box-shadow: var(--shadow-pin);
+}
+/* 「最後加油」警示標記：膠囊＋向下尖角指在座標（錨點在下緣，不蓋住加油站的「油」） */
+.supply-alert { display: flex; align-items: flex-start; justify-content: center; }
+.supply-alert .sa-mark {
+  --lv: var(--alert-warn);
+  position: relative;
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  height: 34px; padding: 0 var(--s-3) 0 var(--s-1); border-radius: var(--r-pill);
+  background: var(--lv); color: #fff; border: 2px solid var(--bg);
+  font-size: var(--fs-xs); font-weight: 800; white-space: nowrap; line-height: 1;
+  box-shadow: var(--shadow-float);
+}
+.supply-alert.sa-danger .sa-mark { --lv: var(--alert-danger); }
+.supply-alert .sa-mark b {
+  display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; background: var(--bg); color: var(--lv); font-size: 15px; font-weight: 900;
+}
+.supply-alert .sa-mark::after {
+  content: ""; position: absolute; left: 50%; top: calc(100% + 1px); transform: translateX(-50%);
+  border: 7px solid transparent; border-top: 9px solid var(--lv); border-bottom: 0;
 }
 .fuel-cluster span {
   display: flex; align-items: center; justify-content: center; gap: 2px;
@@ -748,6 +855,34 @@ body.picking #map { cursor: crosshair; }
 .popup dd { margin: 0; overflow-wrap: anywhere; }
 .popup .badges { margin: var(--s-2) 0; }
 .popup .src a { overflow-wrap: anywhere; }
+/* v17 加油站／超商 popup：店名大字＋「未確認」灰標；品牌、24 小時一列；備註小字 */
+.popup .pop-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--fs-xl); line-height: 1.3; }
+.popup .pop-title > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.pop-unverified {
+  flex: none; padding: 0 6px; border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
+  font-size: var(--fs-xs); font-weight: 600; line-height: 1.6;
+}
+.popup .pop-brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin: 0 0 var(--s-2); }
+.pop-brand-name { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.pop-brand-name i { width: 12px; height: 12px; border-radius: 3px; background: var(--st); box-shadow: inset 0 -3px 0 var(--st2), 0 0 0 1px rgb(0 0 0 / .08); }
+.pop-24 {
+  padding: 1px var(--s-2); border-radius: var(--r-pill);
+  background: var(--ink); color: #ffd54a; font-size: var(--fs-xs); font-weight: 700; line-height: 1.5;
+}
+.popup .pop-note { margin: var(--s-1) 0 0; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.5; }
+.popup-supply dl { font-size: var(--fs-sm); }
+/* v17 補給警示 popup */
+.popup-alert { --lv: var(--alert-warn); }
+.popup-alert.sa-danger { --lv: var(--alert-danger); }
+.popup-alert .tag { color: var(--lv); font-weight: 700; }
+.popup-alert h3 { border-left: 4px solid var(--lv); padding-left: var(--s-2); }
+.popup .pop-alert-gap { font-size: var(--fs-sm); font-weight: 600; color: var(--lv); font-variant-numeric: tabular-nums; }
+.pop-alert-lines { margin: var(--s-2) 0; padding-left: 1.2em; }
+.pop-alert-lines li { margin: var(--s-1) 0; line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .popup .pop-title { font-size: var(--fs-lg); }
+}
 /* Google 地圖：降為文字連結，但點擊高度仍 44px */
 .popup .pop-links { margin: var(--s-1) 0 0; }
 .leaflet-container a.text-link, .text-link {
