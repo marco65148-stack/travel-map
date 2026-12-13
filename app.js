@@ -1197,6 +1197,10 @@
   var casingPane = map.createPane('routeCasing'); casingPane.style.zIndex = 390; casingPane.style.pointerEvents = 'none';
   var routeLayer = L.layerGroup().addTo(map);
   var wpLayer = L.layerGroup(); // 途經點（依縮放顯示）
+  // v16：已訂住宿圖層（獨立標記，可在篩選面板開關；預設開）
+  var LODGE_KEY = 'travelmap.lodgeLayer';
+  var lodge = { on: true, layer: L.layerGroup().addTo(map), markers: {} };
+  try { var lodgeSaved = localStorage.getItem(LODGE_KEY); if (lodgeSaved !== null) lodge.on = lodgeSaved === '1'; } catch (e) { /* 忽略 */ }
   var currentRoute = null;
   var currentDay = 'all';
   var todayIdx = null; // 今天在路線中的第幾天（不在期間內為 null）
@@ -1212,7 +1216,21 @@
     var note = p.note === undefined || p.note === null ? '' : p.note;
     if (typeof note !== 'string') throw new Error(where + '的備註 note 必須是文字');
     if (note.length > MAX_POINT_NOTE) throw new Error(where + '的備註 note 超過 ' + MAX_POINT_NOTE + ' 字（目前 ' + note.length + ' 字）');
-    return { name: name, lat: p.lat, lng: p.lng, note: note };
+    var out = { name: name, lat: p.lat, lng: p.lng, note: note };
+    // v16：已訂住宿的選填欄位；型別不對或太長就略過（不報錯），舊資料沒有這些欄位照舊
+    function optStr(v, max) { return typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : ''; }
+    var address = optStr(p.address, 200), checkIn = optStr(p.checkIn, 40), checkOut = optStr(p.checkOut, 40);
+    if (address) out.address = address;
+    if (checkIn) out.checkIn = checkIn;
+    if (checkOut) out.checkOut = checkOut;
+    if (validDate(p.checkInDate)) out.checkInDate = p.checkInDate;
+    if (validDate(p.checkOutDate)) out.checkOutDate = p.checkOutDate;
+    if (isFiniteNum(p.priceTWD) && p.priceTWD >= 0) out.priceTWD = p.priceTWD;
+    return out;
+  }
+  // 已訂住宿：有地址／入住日期／價格任一欄，且名稱不是「待訂・未確認」的區域位置
+  function isBooked(l) {
+    return !!l && !!(l.address || l.checkInDate || l.priceTWD !== undefined) && !/待訂|未確認/.test(l.name || '');
   }
 
   // 選填 path：沿道路的 [緯度, 經度] 陣列（預先算好，前端不呼叫路由 API）
@@ -1320,6 +1338,79 @@
     layer.addLayer(m);
   }
 
+  // ===== v16：已訂住宿標記 =====
+  function lodgeKey(p) { return p.lat.toFixed(5) + ',' + p.lng.toFixed(5); }
+  // 全程的已訂住宿（同座標合併成一筆）：{ key, p, nights: [日期], departs: [日期] }
+  function bookedLodgings(route) {
+    var map0 = {}, out = [];
+    (route ? route.days : []).forEach(function (d, i) {
+      if (!isBooked(d.lodging)) return;
+      var k = lodgeKey(d.lodging);
+      if (!map0[k]) { map0[k] = { key: k, p: d.lodging, nights: [], departs: [] }; out.push(map0[k]); }
+      map0[k].nights.push(d.date || '第 ' + (i + 1) + ' 天');
+      var nx = route.days[i + 1];
+      if (nx && samePlace(nx.start, d.lodging)) map0[k].departs.push(nx.date || '第 ' + (i + 2) + ' 天');
+    });
+    return out;
+  }
+  function mdShort(s) { return validDate(s) ? fmtMonthDay(s).split(' ')[0] : s; }
+  function lodgeIcon() {
+    return L.divIcon({ className: 'lodge', html: '<span aria-hidden="true">宿</span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -18] });
+  }
+  function lodgePopup(b) {
+    var p = b.p;
+    var box = el('div', { className: 'popup popup-lodge' });
+    box.appendChild(el('p', { className: 'tag' }, [el('span', { text: '已訂住宿' })]
+      .concat(b.nights.map(function (s) { return el('span', { text: mdShort(s) + ' 住宿' }); }))
+      .concat(b.departs.map(function (s) { return el('span', { text: mdShort(s) + ' 出發' }); }))));
+    box.appendChild(el('h3', { text: p.name || '住宿' }));
+    var dl = el('dl');
+    function row(k, v) { if (v) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: v })); } }
+    row('地址', p.address);
+    row('入住', [p.checkInDate ? fmtMonthDay(p.checkInDate) : '', p.checkIn || ''].join(' ').trim());
+    row('退房', [p.checkOutDate ? fmtMonthDay(p.checkOutDate) : '', p.checkOut || ''].join(' ').trim());
+    if (p.priceTWD !== undefined) {
+      var nights = p.checkInDate && p.checkOutDate ? Math.round((Date.parse(p.checkOutDate) - Date.parse(p.checkInDate)) / 86400000) : 1;
+      row('價格', 'TWD ' + Math.round(p.priceTWD).toLocaleString('en-US') + (nights > 1 ? '（' + nights + ' 晚總價）' : '／晚'));
+    }
+    if (dl.childNodes.length) box.appendChild(dl);
+    if (p.note) box.appendChild(el('p', { className: 'note', text: p.note }));
+    box.appendChild(el('p', { className: 'pop-links' }, [
+      el('a', { className: 'text-link', target: '_blank', rel: 'noopener noreferrer', text: '在 Google 地圖查看',
+        href: 'https://www.google.com/maps/search/?api=1&query=' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6) })
+    ]));
+    box.appendChild(navBlock(p.lat, p.lng));
+    return box;
+  }
+  function renderLodgings() {
+    lodge.layer.clearLayers();
+    lodge.markers = {};
+    if (!lodge.on || !currentRoute) return;
+    bookedLodgings(currentRoute).forEach(function (b) {
+      var m = L.marker([b.p.lat, b.p.lng], { icon: lodgeIcon(), title: '已訂住宿：' + (b.p.name || ''), alt: '已訂住宿：' + (b.p.name || ''), keyboard: true, zIndexOffset: 800 });
+      m.bindPopup(function () { return lodgePopup(b); }, { maxWidth: 300, minWidth: 220 });
+      lodge.markers[b.key] = m;
+      lodge.layer.addLayer(m);
+    });
+  }
+  // 卡片「在地圖上看」：收合面板、飛到旅館並開 popup（圖層關著時開獨立 popup，不偷開圖層）
+  function focusLodging(p) {
+    if (HU.tracking && HU.follow) navPause();
+    setSheetCollapsed(true);
+    map.setView([p.lat, p.lng], Math.max(map.getZoom(), 15), { animate: false });
+    var m = lodge.markers[lodgeKey(p)];
+    if (m && lodge.layer.hasLayer(m)) { m.openPopup(); return; }
+    var b = bookedLodgings(currentRoute).filter(function (x) { return x.key === lodgeKey(p); })[0];
+    if (b) L.popup({ maxWidth: 300, minWidth: 220 }).setLatLng([p.lat, p.lng]).setContent(lodgePopup(b)).openOn(map);
+  }
+  function setLodgeLayer(on) {
+    lodge.on = !!on;
+    try { localStorage.setItem(LODGE_KEY, lodge.on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    renderRoute(true);
+  }
+  $('filter-lodging').checked = lodge.on;
+  $('filter-lodging').addEventListener('change', function (e) { setLodgeLayer(e.target.checked); });
+
   // 每天的線（path 或節點直線）、累計距離與各站在線上的位置（延遲計算後快取）
   function dayLine(day) {
     return day.path || [day.start].concat(day.waypoints, [day.end]).map(function (p) { return [p.lat, p.lng]; });
@@ -1342,11 +1433,15 @@
   }
   map.on('zoomend', syncWaypointLayer);
 
-  function renderRoute() {
+  // keepView：只切換住宿圖層時不重設地圖視野
+  function renderRoute(keepView) {
     routeLayer.clearLayers();
     wpLayer.clearLayers();
+    renderLodgings();
     if (!currentRoute) { syncWaypointLayer(); updateProgress(); refreshFuel(); safeRefreshPois(); syncAlt3(); return; }
     var bounds = [];
+    // 已訂住宿標記開著時，同點的「終」「起」不再疊畫（一個標記就好）
+    function underLodge(p) { return !!lodge.markers[lodgeKey(p)]; }
     currentRoute.days.forEach(function (day, i) {
       var line = dayLine(day);
       var active = currentDay === 'all' || currentDay === i;
@@ -1364,19 +1459,20 @@
       routeLayer.addLayer(L.polyline(line, { className: 'route-line', color: color,
         weight: ROUTE_W, opacity: 1, fill: false, lineCap: 'round', lineJoin: 'round', interactive: false }));
       bounds = bounds.concat(line);
-      addNode(routeLayer, i, day, '起點', '起', day.start);
+      if (!underLodge(day.start)) addNode(routeLayer, i, day, '起點', '起', day.start);
       day.waypoints.forEach(function (p, j) {
         addNode(wpLayer, i, day, '途經點 ' + (j + 1), String(j + 1), p);
         bounds.push([p.lat, p.lng]);
       });
-      addNode(routeLayer, i, day, '終點', '終', day.end);
+      if (!underLodge(day.end)) addNode(routeLayer, i, day, '終點', '終', day.end);
       bounds.push([day.start.lat, day.start.lng], [day.end.lat, day.end.lng]);
       if (day.lodging) {
-        addNode(routeLayer, i, day, '住宿', '宿', day.lodging, samePlace(day.lodging, day.end));
+        // 已訂住宿由住宿圖層畫（圖層關著就不畫）；未訂的區域位置「宿」維持原樣
+        if (!isBooked(day.lodging)) addNode(routeLayer, i, day, '住宿', '宿', day.lodging, samePlace(day.lodging, day.end));
         bounds.push([day.lodging.lat, day.lodging.lng]);
       }
     });
-    if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    if (bounds.length && keepView !== true) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
     syncWaypointLayer();
     renderRouteInfo();
     updateProgress();
@@ -1552,7 +1648,24 @@
       (d.date ? fmtMonthDay(d.date) : '第 ' + (i + 1) + ' 天') + (i === todayIdx ? '（今天）' : '')
     ]));
     // 終點簡稱優先用住宿點（多為城市區域名），沒有住宿再用終點
-    card.appendChild(el('p', { className: 'dc-od', text: shortPlace(d.start.name) + ' → ' + shortPlace((d.lodging || d.end).name) }));
+    // v16：已訂旅館（今晚住／昨晚住）顯示完整名稱，不經 shortPlace 截短
+    var prev = i > 0 ? currentRoute.days[i - 1] : null;
+    var booked = isBooked(d.lodging);
+    var fromName = prev && isBooked(prev.lodging) && samePlace(prev.lodging, d.start) ? prev.lodging.name : shortPlace(d.start.name);
+    var toName = booked ? d.lodging.name : shortPlace((d.lodging || d.end).name);
+    card.appendChild(el('p', { className: 'dc-od', text: fromName + ' → ' + toName }));
+    if (d.lodging) {
+      var lodgeRow = el('p', { className: 'dc-lodge' }, [
+        el('span', { className: 'dc-label', text: '今晚住' }),
+        el('span', { className: 'dc-lodge-name', text: booked ? d.lodging.name : String(d.lodging.name || '').replace(/[（(][^）)]*[）)]/g, '').trim() }),
+        el('span', { className: 'dc-badge' + (booked ? ' dc-badge-booked' : ''), text: booked ? '已訂' : '未訂' })
+      ]);
+      if (booked) {
+        lodgeRow.appendChild(el('button', { type: 'button', className: 'btn btn-small dc-lodge-go', text: '在地圖上看',
+          'aria-label': '在地圖上看住宿：' + d.lodging.name, onclick: function () { focusLodging(d.lodging); } }));
+      }
+      card.appendChild(lodgeRow);
+    }
     var km = d.distanceKm !== null ? d.distanceKm : dayInfo(d).total / 1000;
     // 數字大字；標籤與單位淡一點
     function stat(label, aria, parts) {
