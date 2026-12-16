@@ -151,6 +151,26 @@
     return parent;
   }
   function textWithRoads(tag, className, text) { return appendRoadText(el(tag, { className: className }), text); }
+  // v18：每日 note 內的 https:// 來源網址轉成可點連結（只用 DOM 建節點，不使用 innerHTML）；
+  // 其餘文字照舊走 appendRoadText（路號粗體）。網址結尾的標點（。、，等）不包進連結。
+  var URL_RE = /https:\/\/[^\s、。，；：「」『』（）【】<>"'`]+/g;
+  var URL_TRAIL_RE = /[.,;:!?)\]}]+$/;
+  function appendNoteText(parent, text) {
+    var s = String(text || ''), last = 0, m;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(s)) !== null) {
+      var raw = m[0].replace(URL_TRAIL_RE, '');
+      var href = safeUrl(raw);
+      if (!href || raw.length <= 'https://'.length) continue; // 不合法就當一般文字
+      if (m.index > last) appendRoadText(parent, s.slice(last, m.index));
+      parent.appendChild(el('a', { href: href, target: '_blank', rel: 'noopener', className: 'note-link', text: raw }));
+      last = m.index + raw.length;
+      URL_RE.lastIndex = last; // 被剝掉的結尾標點交回一般文字
+    }
+    if (last < s.length) appendRoadText(parent, s.slice(last));
+    return parent;
+  }
+  function noteWithLinks(tag, className, text) { return appendNoteText(el(tag, { className: className }), text); }
 
   // 每日 note 切句：警告句（黃黑區塊）與其他說明
   var WARN_RE = /刨鋪|封閉|封路|施工|補給|預警|注意|未確認|不能|禁|改道/;
@@ -1612,7 +1632,7 @@
       if (d.path) shownPath = true; else shownLine = true;
       var lines = [
         '起點：' + (d.start.name || '—') + '　終點：' + (d.end.name || '—'),
-        d.distanceKm !== null ? '里程：' + fmtKm(d.distanceKm) + (d.rideMinutes !== null ? '，騎乘約 ' + fmtMinutes(d.rideMinutes) : '') : null,
+        d.distanceKm !== null ? '里程：' + fmtKm(d.distanceKm) + (d.rideMinutes !== null ? '，騎乘約 ' + fmtMinutes(d.rideMinutes) + '（不含等候與休息）' : '') : null,
         d.lodging ? '住宿：' + (d.lodging.name || '—') : null,
         d.waypoints.length ? '途經：' + d.waypoints.map(function (p) { return p.name || '—'; }).join('、') : null
       ].filter(Boolean);
@@ -1669,10 +1689,11 @@
     }
     var km = d.distanceKm !== null ? d.distanceKm : dayInfo(d).total / 1000;
     // 數字大字；標籤與單位淡一點
-    function stat(label, aria, parts) {
+    function stat(label, aria, parts, sub) {
       return el('span', { className: 'dc-stat', role: 'group', 'aria-label': aria }, [
         el('span', { className: 'dc-k', text: label, 'aria-hidden': 'true' }),
-        el('span', { className: 'dc-v', 'aria-hidden': 'true' }, parts)
+        el('span', { className: 'dc-v', 'aria-hidden': 'true' }, parts),
+        sub ? el('span', { className: 'dc-sub', text: sub, 'aria-hidden': 'true' }) : null
       ]);
     }
     var stats = el('div', { className: 'dc-stats' }, [
@@ -1680,9 +1701,9 @@
     ]);
     if (d.rideMinutes !== null) {
       var m = Math.round(d.rideMinutes);
-      stats.appendChild(stat('騎乘', '騎乘約 ' + Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分', [
+      stats.appendChild(stat('騎乘', '騎乘約 ' + Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分，不含等候與休息', [
         String(Math.floor(m / 60)), el('small', { text: 'h' }), ' ' + (m % 60), el('small', { text: 'm' })
-      ]));
+      ], '不含等候與休息'));
     }
     card.appendChild(stats);
     var roads = mainRoads(d.note);
@@ -1695,14 +1716,14 @@
     var parts = classifyNote(d.note);
     if (parts.warn.length) {
       var ul = el('ul');
-      parts.warn.forEach(function (s) { ul.appendChild(textWithRoads('li', null, s)); }); // 路號為粗體純文字
+      parts.warn.forEach(function (s) { ul.appendChild(noteWithLinks('li', null, s)); }); // 路號為粗體純文字；v18：來源網址可點
       card.appendChild(el('section', { className: 'dc-warn', 'aria-label': '注意事項' }, [el('h4', { text: '注意' }), ul]));
     }
     if (d.date) card.appendChild(picksBlock(d));
     if (currentRoute && currentRoute.isDefault && d.date === ALT3_DATE) card.appendChild(alt3Block());
     var more = el('details', { className: 'dc-more' }, [el('summary', { text: '更多' })]);
     lines.forEach(function (t) { more.appendChild(el('p', { text: t })); });
-    parts.rest.forEach(function (s) { more.appendChild(textWithRoads('p', null, s)); });
+    parts.rest.forEach(function (s) { more.appendChild(noteWithLinks('p', null, s)); }); // v18：來源網址可點
     card.appendChild(more);
     // v15：「導航到下一站」放卡片最後，以 sticky 貼在面板底部，捲到哪都按得到（href 仍由 setNextLinks 設定）
     card.appendChild(el('div', { className: 'dc-navbar' }, [
