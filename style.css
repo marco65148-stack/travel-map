@@ -474,6 +474,10 @@ h3 { font-size: var(--fs-lg); font-weight: 700; margin: var(--s-5) 0 var(--s-2);
 .dc-k { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); line-height: 1.2; }
 .dc-v { font-size: var(--fs-3xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.01em; }
 .dc-v small { font-size: var(--fs-sm); font-weight: 400; margin-left: 3px; color: var(--ink-2); letter-spacing: 0; }
+/* v18：騎乘數字下方小字「不含等候與休息」 */
+.dc-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); line-height: 1.2; }
+/* v18：每日 note 內的來源網址連結；長網址可斷行 */
+.note-link { overflow-wrap: anywhere; word-break: break-all; }
 .dc-label { font-size: var(--fs-xs); color: var(--ink-2); margin-right: var(--s-1); }
 .day-card .shields { gap: var(--s-2) var(--s-3); margin: var(--s-5) 0 var(--s-4); }
 /* 底色與框線見上方 .warn-block */
