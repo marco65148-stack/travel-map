@@ -228,6 +228,9 @@ body.sheet-open .nav-tools { display: none; }
 #bnorth small { position: absolute; left: 0; right: 0; bottom: 3px; font-size: var(--fs-xs); font-weight: 700; line-height: 1; text-align: center; color: var(--ink); }
 #bnorth.head { background: var(--primary-soft); }
 #bnorth.head small { color: var(--primary-dark); }
+/* v19：北朝上時明顯標示（黃底外框＋「北」），一眼看出不是朝前 */
+#bnorth.north { background: var(--warn-yellow); box-shadow: 0 0 0 3px var(--warn-strong-ink), var(--shadow-float); }
+#bnorth.north small { color: var(--warn-strong-ink); }
 
 /* Leaflet 縮放鈕：與定位鈕同一套 */
 .leaflet-top.leaflet-right .leaflet-control { margin-top: var(--s-3); margin-right: var(--s-3); }
@@ -260,10 +263,9 @@ body.sheet-open .nav-tools { display: none; }
 .leaflet-routeCasing-pane path.route-casing { stroke: var(--route-casing); stroke-opacity: 1; fill: none; }
 .leaflet-alt3Casing-pane path.alt3-casing { stroke: var(--route-casing); fill: none; }
 .leaflet-alt3-pane path.alt3-line { stroke: var(--alt3); fill: none; }
-/* 行進方向朝上：地圖旋轉時，標記文字與彈出視窗反向轉回保持正立 */
-.leaflet-container.hu-rot .leaflet-marker-pane > .leaflet-marker-icon,
-.leaflet-container.hu-rot .leaflet-tooltip-pane > .leaflet-tooltip { rotate: var(--hu, 0deg); }
-.leaflet-container.hu-rot .leaflet-popup-pane > .leaflet-popup { rotate: var(--hu, 0deg); transform-origin: 50% 100%; }
+/* 行進方向朝上：地圖旋轉時，標記文字與彈出視窗反向轉回保持正立。
+   v19：改由 app.js 把 rotate(var(--hu)) 接在 Leaflet 的 transform 之後（以錨點為中心）；
+   不可用 CSS 的 rotate 屬性——它套在 translate3d 外層，會把標記位置一起轉走。 */
 
 /* ===== 面板（手機：底部抽屜；寬螢幕：左側） ===== */
 .sheet {

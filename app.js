@@ -50,7 +50,7 @@
   var MAX_DAY_NOTE = 2000;
   var MAX_ROUTE_NOTE = 4000;
   var MAX_PATH_POINTS = 5000;
-  var NAV_ORIENT_KEY = 'travelmap.navOrient'; // 導航模式：'head'（朝前）或 'north'（北朝上）
+  // v19：舊的 'travelmap.navOrient'（朝前／北朝上記憶）已停用：每次開導航都從朝前開始，北朝上只在當次有效
   var ALT3_DATE = '2026-12-14'; // 浪漫台三線替代路線只對應這一天（預設環島路線的第 1 天）
 
   // ===== 小工具 =====
@@ -940,10 +940,12 @@
   }
 
   // heading-up 狀態
+  // v19：course＝前後定位點算出的實際行進方位；hdTrust＝GPS heading 最近一次是否與 course 相符；
+  // gpsDir＝本次導航已有移動得來的方向（之後羅盤不再覆蓋）；coneDeg＝扇形角度（不取模，走最短方向）
   var HU = { mode: 'head', rot: 0, bearing: null, anchor: null, follow: false, tracking: false, src: '',
-    lastMoveT: 0, cmp: null, cmpT: 0, cmpOn: false, last: null, wide: false, auto: false };
+    lastMoveT: 0, cmp: null, cmpT: 0, cmpOn: false, last: null, wide: false, auto: false,
+    course: null, courseT: 0, hdTrust: true, gpsDir: false, coneDeg: null };
   var TRK = { on: false, id: null };
-  try { if (localStorage.getItem(NAV_ORIENT_KEY) === 'north') HU.mode = 'north'; } catch (e) { /* 忽略 */ }
   function rotOn() { return HU.tracking && HU.follow && HU.mode === 'head' && HU.bearing !== null; }
 
   // 旋轉時多載入四角的圖磚與向量範圍，避免轉角露白
@@ -970,12 +972,17 @@
   }
   function applyRot(deg, instant) {
     var pane = map.getPanes().mapPane, c = map.getContainer(), s = map.getSize();
-    HU.rot = HU.rot + difDeg(HU.rot, deg);
+    // 有動畫時沿用累計角度，跨 0/360 走最短方向；瞬間切換時順便歸一，避免角度無限累加
+    HU.rot = instant ? wrapDeg(deg) : HU.rot + difDeg(HU.rot, deg);
     pane.style.transformOrigin = (s.x / 2) + 'px ' + (s.y / 2) + 'px';
     pane.style.transition = instant ? 'none' : 'rotate .6s ease-out';
     pane.style.rotate = (-HU.rot) + 'deg';
     c.style.setProperty('--hu', HU.rot + 'deg');
     c.classList.toggle('hu-rot', isTurned(HU.rot));
+    if (isTurned(HU.rot) && !HU.upInit) { // 補上在反轉修正之前就定位好的標記
+      HU.upInit = true;
+      map.eachLayer(function (l) { if (l instanceof L.Marker && l._icon) l.update(); });
+    }
     setWide(isTurned(HU.rot) || rotOn());
     navUI();
   }
@@ -983,6 +990,55 @@
     var s = map.getSize();
     map.getPanes().mapPane.style.transformOrigin = (s.x / 2) + 'px ' + (s.y / 2) + 'px';
   });
+  // v19：標記與彈出視窗保持正立。Leaflet 以 transform: translate3d() 定位；
+  // CSS 的 rotate 屬性會套在 transform 外層（連位置一起繞原點轉走，標記會偏離實際座標），
+  // 所以改成把 rotate(var(--hu)) 接在 transform 後面、並以錨點為旋轉中心。--hu 由 applyRot 設定。
+  // 自己的位置點（meP）不反轉：它跟著地圖轉，扇形才會固定朝上。
+  var HU_UP = ' rotate(var(--hu, 0deg))';
+  function huUpright(e, ox, oy) {
+    if (!e || !L.Browser.any3d) return;
+    if (e.style.transform.indexOf(HU_UP) < 0) e.style.transform += HU_UP;
+    e.style.transformOrigin = ox + ' ' + oy;
+  }
+  var mkSetPos = L.Marker.prototype._setPos;
+  L.Marker.prototype._setPos = function (pos) {
+    mkSetPos.call(this, pos);
+    var ic = this._icon;
+    if (!ic || this.options.pane === 'meP') return;
+    huUpright(ic, -(parseFloat(ic.style.marginLeft) || 0) + 'px', -(parseFloat(ic.style.marginTop) || 0) + 'px');
+  };
+  function popUpright(pp) {
+    var ct = pp._container;
+    if (!ct || !pp._zoomAnimated) return;
+    var o = L.point(pp.options.offset), mb = parseFloat(window.getComputedStyle(ct).marginBottom) || 0;
+    huUpright(ct, 'calc(50% - ' + o.x + 'px)', 'calc(100% + ' + (mb - o.y) + 'px)'); // 繞箭頭尖端轉
+  }
+  ['_updatePosition', '_animateZoom'].forEach(function (k) {
+    var f = L.Popup.prototype[k];
+    L.Popup.prototype[k] = function () { f.apply(this, arguments); popUpright(this); };
+  });
+  var ttSetPos = L.Tooltip.prototype._setPosition;
+  L.Tooltip.prototype._setPosition = function (pos) {
+    ttSetPos.call(this, pos);
+    huUpright(this._container, '50%', '50%');
+  };
+  // 旋轉中開彈出視窗不自動平移（Leaflet 以未旋轉的座標計算，會往錯的方向移）
+  var popAdjust = L.Popup.prototype._adjustPan;
+  L.Popup.prototype._adjustPan = function () {
+    if (isTurned(HU.rot)) return;
+    popAdjust.apply(this, arguments);
+  };
+  // 旋轉中拖曳：把手指位移換算回地圖座標，地圖才會跟著手指走
+  if (map.dragging && map.dragging._draggable) {
+    map.dragging._draggable.on('predrag', function () {
+      var dr = map.dragging._draggable;
+      if (!isTurned(HU.rot) || !dr._startPos || !dr._newPos) return;
+      var r = HU.rot * D2R, cs = Math.cos(r), sn = Math.sin(r);
+      var dx = dr._newPos.x - dr._startPos.x, dy = dr._newPos.y - dr._startPos.y;
+      dr._newPos = dr._startPos.add(L.point(dx * cs - dy * sn, dx * sn + dy * cs));
+    });
+  }
+
   function syncRot(instant) { applyRot(rotOn() ? HU.bearing : 0, instant); }
   function setBearing(b, src) {
     b = wrapDeg(b);
@@ -999,9 +1055,12 @@
     var e = ME.mk.getElement();
     if (!e) return;
     var c = e.querySelector('.cone');
-    var show = HU.bearing !== null && (Date.now() - HU.lastMoveT < 60000 || HU.cmpOn);
+    // 朝前旋轉中一律顯示（地圖已轉到行進方向，扇形固定朝上）
+    var show = HU.bearing !== null && (rotOn() || Date.now() - HU.lastMoveT < 60000 || HU.cmpOn);
     c.style.display = show ? '' : 'none';
-    if (show) c.style.transform = 'rotate(' + HU.bearing + 'deg)';
+    if (!show) return;
+    HU.coneDeg = HU.coneDeg === null ? HU.bearing : HU.coneDeg + difDeg(HU.coneDeg, HU.bearing);
+    c.style.transform = 'rotate(' + HU.coneDeg + 'deg)';
   }
   function meDotSet(ll, acc) {
     if (!ME.mk) {
@@ -1019,20 +1078,41 @@
   }
   function meDotClear() {
     if (ME.mk) { map.removeLayer(ME.mk); map.removeLayer(ME.acc); ME.mk = ME.acc = null; }
+    HU.coneDeg = null;
   }
 
-  // 餵 GPS：GPS heading（速度 ≥ 1.5 m/s）或前後定位點算行進方向；低速／靜止不轉
+  // 餵 GPS（v19）：以「實際移動軌跡」為準
+  // - 位移超過門檻就用前後定位點算 course（主要依據）
+  // - GPS heading 只在與 course 相差 ≤ 35° 時採用（轉向較即時）；不一致以 course 為準
+  //   （有些裝置 heading 固定回報 0 或是手機朝向，不可盡信）
+  // - 尚無 course 時，速度夠且 heading 有效、且最近沒被判定不可信，才暫時用 heading
+  // - 低速／靜止：不更新，保持最後的行進方向
+  var HD_TOL = 35, COURSE_TTL = 20000;
   function feed(p) {
     var ll = [p.coords.latitude, p.coords.longitude], acc = p.coords.accuracy || 0;
     var sp = p.coords.speed, hd = p.coords.heading, t = Date.now();
     HU.tracking = true; HU.last = ll;
     if (!HU.anchor) HU.anchor = ll;
     var d = distM(HU.anchor, ll), th = Math.max(12, Math.min(acc, 40) * 0.6);
-    if (hd !== null && hd !== undefined && !isNaN(hd) && sp !== null && sp !== undefined && sp >= 1.5) {
-      HU.lastMoveT = t; setBearing(hd, 'gps-heading');
-      if (d >= th) HU.anchor = ll;
-    } else if (d >= th) {
-      HU.lastMoveT = t; setBearing(bearingDeg(HU.anchor, ll), 'gps-course'); HU.anchor = ll;
+    var fast = typeof sp === 'number' && isFinite(sp) && sp >= 1.5;
+    var hdOk = fast && typeof hd === 'number' && isFinite(hd);
+    if (d >= th) {
+      HU.course = bearingDeg(HU.anchor, ll); HU.courseT = t; HU.anchor = ll;
+      if (hdOk) HU.hdTrust = Math.abs(difDeg(HU.course, hd)) <= HD_TOL;
+    }
+    if (d >= th || fast) {
+      var fresh = HU.course !== null && t - HU.courseT < COURSE_TTL;
+      var b = null, src = '';
+      if (fresh) {
+        if (hdOk && Math.abs(difDeg(HU.course, hd)) <= HD_TOL) { b = hd; src = 'gps-heading'; }
+        else { b = HU.course; src = 'gps-course'; }
+      } else if (hdOk && HU.hdTrust) {
+        b = hd; src = 'gps-heading-tmp';
+      }
+      if (b !== null) {
+        HU.lastMoveT = t; HU.gpsDir = true;
+        setBearing(b, src);
+      }
     }
     cone();
     navUI();
@@ -1097,6 +1177,7 @@
     if (TRK.id !== null) navigator.geolocation.clearWatch(TRK.id);
     TRK.id = null; TRK.on = false;
     HU.tracking = false; HU.follow = false; HU.anchor = null; HU.bearing = null; HU.last = null;
+    HU.course = null; HU.courseT = 0; HU.hdTrust = true; HU.gpsDir = false; HU.lastMoveT = 0; HU.src = '';
     applyRot(0, true);
     meDotClear();
     setLocBtn('off');
@@ -1121,7 +1202,9 @@
     if (e.touches && e.touches.length >= 2) userBreak();
   }, { passive: true, capture: true });
 
-  // 裝置方位（羅盤）：只在靜止／低速時輔助；iOS 需在使用者點按時要求權限
+  // 裝置方位（羅盤）：只當備援——本次導航還沒有任何移動得來的方向、且已靜止 5 秒以上才用；
+  // 低通（0.2）＋每 300ms 最多一次＋變化 ≥ 12° 才更新，避免地圖抖動。
+  // 一旦有 GPS 行進方向（HU.gpsDir），靜止時保持最後行進方向，不讓羅盤蓋掉。iOS 需在使用者點按時要求權限
   function onOri(e) {
     var h = null;
     if (e.webkitCompassHeading !== undefined && e.webkitCompassHeading !== null) h = e.webkitCompassHeading;
@@ -1134,7 +1217,7 @@
     var now = Date.now();
     if (now - HU.cmpT < 300) return;
     HU.cmpT = now;
-    if (now - HU.lastMoveT > 5000 && HU.tracking && (HU.bearing === null || Math.abs(difDeg(HU.bearing, HU.cmp)) >= 12)) {
+    if (!HU.gpsDir && now - HU.lastMoveT > 5000 && HU.tracking && (HU.bearing === null || Math.abs(difDeg(HU.bearing, HU.cmp)) >= 12)) {
       HU.bearing = null;
       setBearing(HU.cmp, 'compass');
     }
@@ -1178,6 +1261,7 @@
     if (TRK.on) { navStop(); return; }
     TRK.on = true;
     HU.follow = true;
+    HU.mode = 'head'; // v19：每次開導航都從「行進方向朝上」開始，不延續上次的北朝上
     setLocBtn('on');
     toast('定位中…');
     TRK.id = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
@@ -1194,6 +1278,7 @@
     var b = $('bnorth');
     b.classList.toggle('show', HU.tracking);
     b.classList.toggle('head', HU.mode === 'head');
+    b.classList.toggle('north', HU.mode === 'north');
     b.querySelector('.ndl').style.transform = 'rotate(' + (-HU.rot) + 'deg)';
     b.querySelector('small').textContent = HU.mode === 'head' ? '朝前' : '北';
     var t = HU.mode === 'head' ? '目前：行進方向朝上（按一下改北朝上）' : '目前：北朝上（按一下改行進方向朝上）';
@@ -1203,7 +1288,8 @@
   $('bnorth').addEventListener('click', function () {
     askOri();
     HU.mode = HU.mode === 'head' ? 'north' : 'head';
-    try { localStorage.setItem(NAV_ORIENT_KEY, HU.mode); } catch (e) { /* 忽略 */ }
+    // v19：只在這次導航有效（不再存 localStorage，下次開導航回到朝前）
+    toast(HU.mode === 'head' ? '行進方向朝上' : '北朝上（本次導航）· 再按一下切回朝前', 2500);
     if (HU.mode === 'head' && HU.tracking && !HU.follow && TRK.on) navResume();
     syncRot();
     navUI();
